@@ -59,7 +59,13 @@ class _CommentScreenState extends State<CommentScreen> {
                 }
 
                 final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-                final comments = List<String>.from(data['Comments'] ?? []);
+                final rawComments = data['Comments'] as List<dynamic>? ?? [];
+                final comments = rawComments.map((item) {
+                  if (item is Map) {
+                    return item['text']?.toString() ?? '';
+                  }
+                  return item?.toString() ?? '';
+                }).where((text) => text.isNotEmpty).toList();
 
                 if (comments.isEmpty) {
                   return const Center(child: Text('No additional info yet.'));
