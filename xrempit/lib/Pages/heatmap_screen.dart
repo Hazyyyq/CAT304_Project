@@ -30,6 +30,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   LatLng _currentUserLocation = _defaultCenter;
   bool _hasLiveGpsFix = false;
   bool _showGeofenceRadius = true;
+  bool _isSimulationMode = false;
   bool _isLocating = true;
   bool _isAlertDialogOpen = false;
   String? selectedReportId;
@@ -82,7 +83,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     final Position? initialPos = await getCurrentLocation();
     if (mounted) {
       setState(() {
-        if (initialPos != null) {
+        if (initialPos != null && !_isSimulationMode) {
           _currentUserLocation =
               LatLng(initialPos.latitude, initialPos.longitude);
           _hasLiveGpsFix = true;
@@ -97,7 +98,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     );
     if (stream != null && mounted) {
       _positionSubscription = stream.listen((Position pos) {
-        if (!mounted) return;
+        if (!mounted || _isSimulationMode) return;
         setState(() {
           _currentUserLocation = LatLng(pos.latitude, pos.longitude);
           _hasLiveGpsFix = true;
@@ -107,6 +108,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   Future<void> _centerOnUser({double zoom = 11.0}) async {
+    if (_isSimulationMode) {
+      _mapController.move(_currentUserLocation, zoom);
+      return;
+    }
+
     setState(() => _isLocating = true);
     final Position? pos = await getCurrentLocation();
     if (!mounted) return;
@@ -124,9 +130,30 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     if (pos == null && !_hasLiveGpsFix) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Showing default USM 10 KM zone.'),
+          content: Text(
+              'Showing default USM 10 KM zone (Tap Simulate GPS to test anywhere).'),
         ),
       );
+    }
+  }
+
+  void _toggleSimulationMode() {
+    setState(() {
+      _isSimulationMode = !_isSimulationMode;
+      _proximityService.resetAlertHistory();
+    });
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    if (_isSimulationMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 3),
+          content: Text(
+              'Simulation ON: Tap anywhere on the map to move your driver GPS!'),
+        ),
+      );
+    } else {
+      _centerOnUser();
     }
   }
 
@@ -211,7 +238,14 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 mapController: _mapController,
                 options: MapOptions(
                   initialCenter: _currentUserLocation,
-                  initialZoom: 11.5,
+                  initialZoom: 11.0,
+                  onTap: (tapPosition, tappedPoint) {
+                    if (!_isSimulationMode) return;
+                    setState(() {
+                      _proximityService.resetAlertHistory();
+                      _currentUserLocation = tappedPoint;
+                    });
+                  },
                 ),
                 children: [
                   TileLayer(
@@ -315,20 +349,27 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   MarkerLayer(
                     markers: [
                       Marker(
-                        width: 26,
-                        height: 26,
+                        width: 28,
+                        height: 28,
                         point: _currentUserLocation,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.blueAccent,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: const [
-                              BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 6,
-                                  spreadRadius: 1),
-                            ],
+                        child: Tooltip(
+                          message: _isSimulationMode
+                              ? 'Simulated Driver GPS (Tap map to move)'
+                              : 'Your Driver Location',
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: _isSimulationMode
+                                  ? Colors.deepOrange
+                                  : Colors.blueAccent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 6,
+                                    spreadRadius: 1),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -356,41 +397,88 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               Positioned(
                 top: 12,
                 right: 12,
-                child: Material(
-                  elevation: 3,
-                  borderRadius: BorderRadius.circular(20),
-                  color: Colors.white,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => setState(
-                        () => _showGeofenceRadius = !_showGeofenceRadius),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.radar,
-                              size: 18,
-                              color:
-                                  _showGeofenceRadius ? zoneColor : Colors.grey),
-                          const SizedBox(width: 6),
-                          Text(
-                            _showGeofenceRadius
-                                ? '10 KM Zone: ON'
-                                : '10 KM Zone: OFF',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: _showGeofenceRadius
-                                  ? zoneColor
-                                  : Colors.black54,
-                            ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
+                      elevation: 3,
+                      borderRadius: BorderRadius.circular(20),
+                      color: Colors.white,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => setState(
+                            () => _showGeofenceRadius = !_showGeofenceRadius),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.radar,
+                                  size: 18,
+                                  color: _showGeofenceRadius
+                                      ? zoneColor
+                                      : Colors.grey),
+                              const SizedBox(width: 6),
+                              Text(
+                                _showGeofenceRadius
+                                    ? '10 KM Zone: ON'
+                                    : '10 KM Zone: OFF',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _showGeofenceRadius
+                                      ? zoneColor
+                                      : Colors.black54,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Material(
+                      elevation: 3,
+                      borderRadius: BorderRadius.circular(20),
+                      color:
+                          _isSimulationMode ? Colors.deepOrange : Colors.white,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: _toggleSimulationMode,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.touch_app,
+                                size: 16,
+                                color: _isSimulationMode
+                                    ? Colors.white
+                                    : Colors.black87,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                _isSimulationMode
+                                    ? 'Simulating (Tap Map)'
+                                    : 'Simulate GPS',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _isSimulationMode
+                                      ? Colors.white
+                                      : Colors.black87,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Positioned(
