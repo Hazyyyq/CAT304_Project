@@ -7,6 +7,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../Components/hotspot_detail_sheet.dart';
+import '../Components/proximity_alert_dialog.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/proximity_alert_service.dart';
@@ -22,12 +24,14 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   static const LatLng _defaultCenter = LatLng(5.3542, 100.3008); // USM Penang
 
   final MapController _mapController = MapController();
+  final ProximityAlertService _proximityService = ProximityAlertService();
   StreamSubscription<Position>? _positionSubscription;
 
   LatLng _currentUserLocation = _defaultCenter;
   bool _hasLiveGpsFix = false;
   bool _showGeofenceRadius = true;
   bool _isLocating = true;
+  bool _isAlertDialogOpen = false;
   String? selectedReportId;
 
   @override
@@ -43,8 +47,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     super.dispose();
   }
 
-  /// Generates a 72-point geographic circle of [radiusKm] around [center]
-  /// so the 10 KM geofence ring renders crisply at every zoom level.
   List<LatLng> _buildGeofenceCirclePoints(
     LatLng center,
     double radiusKm, {
@@ -68,13 +70,10 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             math.cos(angularDistance) -
                 math.sin(latRad) * math.sin(pointLatRad),
           );
-
-      ring.add(
-        LatLng(
-          pointLatRad * (180.0 / math.pi),
-          pointLonRad * (180.0 / math.pi),
-        ),
-      );
+      ring.add(LatLng(
+        pointLatRad * (180.0 / math.pi),
+        pointLonRad * (180.0 / math.pi),
+      ));
     }
     return ring;
   }
@@ -96,7 +95,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         await ProximityAlertService.getContinuousLocationStream(
       distanceFilterMeters: 25,
     );
-
     if (stream != null && mounted) {
       _positionSubscription = stream.listen((Position pos) {
         if (!mounted) return;
@@ -108,7 +106,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     }
   }
 
-  Future<void> _centerOnUser({double zoom = 10.0}) async {
+  Future<void> _centerOnUser({double zoom = 11.0}) async {
     setState(() => _isLocating = true);
     final Position? pos = await getCurrentLocation();
     if (!mounted) return;
@@ -126,9 +124,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     if (pos == null && !_hasLiveGpsFix) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Showing default USM 10 KM zone (Allow browser GPS for live location).',
-          ),
+          content: Text('Showing default USM 10 KM zone.'),
         ),
       );
     }
@@ -136,8 +132,48 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   void _zoomBy(double delta) {
     final camera = _mapController.camera;
-    final double nextZoom = (camera.zoom + delta).clamp(5.0, 18.5);
-    _mapController.move(camera.center, nextZoom);
+    _mapController.move(camera.center, (camera.zoom + delta).clamp(5.0, 18.5));
+  }
+
+  void _evaluateProximityAlerts(List<NearbyHotspot> nearbyHotspots) {
+    if (_isAlertDialogOpen || nearbyHotspots.isEmpty) return;
+
+    final List<NearbyHotspot> unalerted =
+        _proximityService.extractUnalertedHotspots(nearbyHotspots);
+    if (unalerted.isEmpty) return;
+
+    _isAlertDialogOpen = true;
+    final NearbyHotspot closest = unalerted.first;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _isAlertDialogOpen = false;
+        return;
+      }
+      await ProximityAlertDialog.show(
+        context: context,
+        newlyEnteredHotspots: unalerted,
+        onLocateNearest: () => _mapController.move(closest.coordinates, 15.0),
+      );
+      _isAlertDialogOpen = false;
+    });
+  }
+
+  Widget _buildLegendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(label,
+            style:
+                const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)),
+      ],
+    );
   }
 
   @override
@@ -159,6 +195,15 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
           }
 
           final reports = snapshot.data!.docs;
+          final List<NearbyHotspot> nearbyHotspots =
+              _proximityService.findHotspotsWithinRadius(
+            userLocation: _currentUserLocation,
+            reportDocs: reports,
+          );
+          _evaluateProximityAlerts(nearbyHotspots);
+
+          final Color zoneColor =
+              nearbyHotspots.isNotEmpty ? Colors.redAccent : Colors.blueAccent;
 
           return Stack(
             children: [
@@ -166,7 +211,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 mapController: _mapController,
                 options: MapOptions(
                   initialCenter: _currentUserLocation,
-                  initialZoom: 10.0,
+                  initialZoom: 11.5,
                 ),
                 children: [
                   TileLayer(
@@ -174,134 +219,92 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
                     userAgentPackageName: 'com.example.xrempit',
                   ),
-
-                  // 1. Shaded 10 KM Geofence Fill
-                  if (_showGeofenceRadius)
-                    PolygonLayer(
-                      polygons: [
-                        Polygon(
-                          points: geofenceRingPoints,
-                          color: Colors.blue.withValues(alpha: 0.16),
-                          borderColor: Colors.blue.shade800,
-                          borderStrokeWidth: 3.0,
-                        ),
-                      ],
-                    ),
-
-                  // 2. Solid 10 KM Circular Boundary Ring
                   if (_showGeofenceRadius)
                     PolylineLayer(
                       polylines: [
                         Polyline(
                           points: geofenceRingPoints,
-                          color: Colors.blue.shade800,
-                          strokeWidth: 3.5,
+                          color: zoneColor,
+                          strokeWidth: 3.0,
                         ),
                       ],
                     ),
-
-                  // 3. Reported Hotspots Marker Layer
                   MarkerLayer(
                     markers: reports
                         .map((doc) {
                           final data = doc.data() as Map<String, dynamic>;
-
-                          if (data['Status'] != 'Pending') return null;
-                          final time = data['Time'] as Timestamp?;
+                          final String status =
+                              (data['Status'] ?? 'Pending').toString();
+                          if (status == 'Solved' || status == 'Resolved') {
+                            return null;
+                          }
+                          final Timestamp? time = data['Time'] as Timestamp?;
                           if (!ProximityAlertService.isWithin24Hours(time)) {
                             return null;
                           }
-
-                          final geoPoint = data['GeoPoint'] as GeoPoint?;
-                          if (geoPoint == null) return null;
-                          if (geoPoint.latitude == 0 &&
-                              geoPoint.longitude == 0) {
+                          final GeoPoint? geo = data['GeoPoint'] as GeoPoint?;
+                          if (geo == null ||
+                              (geo.latitude == 0 && geo.longitude == 0)) {
                             return null;
                           }
 
-                          final point =
-                              LatLng(geoPoint.latitude, geoPoint.longitude);
-                          final isSelected = selectedReportId == doc.id;
+                          final LatLng point =
+                              LatLng(geo.latitude, geo.longitude);
+                          final String type =
+                              (data['Type'] ?? 'Illegal Racing').toString();
+                          final Color markerColor =
+                              HotspotDetailSheet.colorForType(type);
+                          final bool isSelected = selectedReportId == doc.id;
 
                           return Marker(
-                            width: 30,
-                            height: 30,
+                            width: 40,
+                            height: 40,
                             point: point,
                             child: GestureDetector(
                               onTap: () async {
-                                setState(() {
-                                  selectedReportId = doc.id;
-                                });
-
+                                setState(() => selectedReportId = doc.id);
                                 final double distKm = ProximityAlertService
                                     .calculateHaversineDistanceKm(
-                                  _currentUserLocation,
-                                  point,
-                                );
-
-                                await showDialog(
+                                        _currentUserLocation, point);
+                                await HotspotDetailSheet.show(
                                   context: context,
-                                  builder: (_) => AlertDialog(
-                                    title: Text(data['Type'] ?? "No Type"),
-                                    content: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                            "Details: ${data['Details'] ?? ''}"),
-                                        Text(
-                                            "Location: ${data['Location'] ?? ''}"),
-                                        Text(
-                                          "Distance: ${distKm.toStringAsFixed(2)} KM away",
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.redAccent,
-                                          ),
-                                        ),
-                                        Text(
-                                          "Time: ${time != null ? time.toDate() : 'Just now'}",
-                                        ),
-                                      ],
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () => Navigator.pop(context),
-                                        child: const Text("Close"),
+                                  reportId: (data['ID'] ?? doc.id).toString(),
+                                  type: type,
+                                  details: (data['Details'] ?? '').toString(),
+                                  locationName:
+                                      (data['Location'] ?? 'Pinned Hotspot')
+                                          .toString(),
+                                  status: status,
+                                  coordinates: point,
+                                  distanceKm: distKm,
+                                  timestamp: time,
+                                );
+                                if (!mounted) return;
+                                setState(() => selectedReportId = null);
+                              },
+                              child: Transform.scale(
+                                scale: isSelected ? 1.3 : 1.0,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: markerColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                        color: Colors.white, width: 2.0),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color:
+                                            markerColor.withValues(alpha: 0.45),
+                                        blurRadius: 8,
+                                        spreadRadius: 2,
                                       ),
                                     ],
                                   ),
-                                );
-
-                                if (!mounted) return;
-                                setState(() {
-                                  selectedReportId = null;
-                                });
-                              },
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween<double>(
-                                  begin: 1.0,
-                                  end: isSelected ? 1.5 : 1.0,
+                                  child: Icon(
+                                    HotspotDetailSheet.iconForType(type),
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
                                 ),
-                                duration: const Duration(milliseconds: 300),
-                                builder: (context, scale, child) {
-                                  return Transform.scale(
-                                    scale: scale,
-                                    child: Container(
-                                      width: 20,
-                                      height: 20,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            Colors.red.withValues(alpha: 0.8),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
                               ),
                             ),
                           );
@@ -309,34 +312,23 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                         .whereType<Marker>()
                         .toList(),
                   ),
-
-                  // 4. Live User GPS Blue Dot Layer
                   MarkerLayer(
                     markers: [
                       Marker(
-                        width: 28,
-                        height: 28,
+                        width: 26,
+                        height: 26,
                         point: _currentUserLocation,
-                        child: Tooltip(
-                          message: _hasLiveGpsFix
-                              ? 'Your Live GPS Location'
-                              : 'Default Location (USM)',
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.blueAccent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 3,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.blueAccent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: const [
+                              BoxShadow(
                                   color: Colors.black26,
                                   blurRadius: 6,
-                                  spreadRadius: 1,
-                                ),
-                              ],
-                            ),
+                                  spreadRadius: 1),
+                            ],
                           ),
                         ),
                       ),
@@ -344,8 +336,23 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   ),
                 ],
               ),
-
-              // Top-right 10 KM Geofence Toggle Chip
+              Positioned(
+                top: 12,
+                left: 12,
+                right: 156,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ProximityStatusBanner(
+                    nearbyHotspots: nearbyHotspots,
+                    onTapNearest: nearbyHotspots.isNotEmpty
+                        ? () => _mapController.move(
+                              nearbyHotspots.first.coordinates,
+                              15.0,
+                            )
+                        : null,
+                  ),
+                ),
+              ),
               Positioned(
                 top: 12,
                 right: 12,
@@ -355,26 +362,18 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   color: Colors.white,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () {
-                      setState(() {
-                        _showGeofenceRadius = !_showGeofenceRadius;
-                      });
-                    },
+                    onTap: () => setState(
+                        () => _showGeofenceRadius = !_showGeofenceRadius),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                          horizontal: 12, vertical: 8),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.radar,
-                            size: 18,
-                            color: _showGeofenceRadius
-                                ? Colors.blueAccent
-                                : Colors.grey,
-                          ),
+                          Icon(Icons.radar,
+                              size: 18,
+                              color:
+                                  _showGeofenceRadius ? zoneColor : Colors.grey),
                           const SizedBox(width: 6),
                           Text(
                             _showGeofenceRadius
@@ -384,7 +383,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: _showGeofenceRadius
-                                  ? Colors.blueAccent
+                                  ? zoneColor
                                   : Colors.black54,
                             ),
                           ),
@@ -394,8 +393,29 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   ),
                 ),
               ),
-
-              // Bottom-right Zoom +/- and Re-center Controls
+              Positioned(
+                bottom: 14,
+                left: 12,
+                child: Material(
+                  elevation: 2,
+                  borderRadius: BorderRadius.circular(14),
+                  color: Colors.white.withValues(alpha: 0.94),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        _buildLegendDot(Colors.red.shade900, 'SOS'),
+                        _buildLegendDot(Colors.redAccent.shade700, 'Racing'),
+                        _buildLegendDot(Colors.deepOrange.shade700, 'Accident'),
+                        _buildLegendDot(Colors.amber.shade800, 'Gathering'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               Positioned(
                 bottom: 14,
                 right: 14,
@@ -406,7 +426,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       heroTag: 'zoom_in_btn',
                       backgroundColor: Colors.white,
                       foregroundColor: Colors.black87,
-                      tooltip: 'Zoom In',
                       onPressed: () => _zoomBy(1.0),
                       child: const Icon(Icons.add),
                     ),
@@ -415,7 +434,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       heroTag: 'zoom_out_btn',
                       backgroundColor: Colors.white,
                       foregroundColor: Colors.black87,
-                      tooltip: 'Zoom Out',
                       onPressed: () => _zoomBy(-1.0),
                       child: const Icon(Icons.remove),
                     ),
@@ -424,7 +442,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       heroTag: 'recenter_user_btn',
                       backgroundColor: Colors.white,
                       foregroundColor: Colors.blueAccent,
-                      tooltip: 'Center on My Location (10 KM View)',
                       onPressed: _isLocating ? null : () => _centerOnUser(),
                       child: _isLocating
                           ? const SizedBox(
