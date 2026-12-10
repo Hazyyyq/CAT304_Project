@@ -65,3 +65,12 @@ Future<List<ReportDetails>> fetchReports() async {
 
   return reports;
 }
+
+/// Returns sort priority: 0 = Pending SOS, 1 = other Pending, 2 = Solved/other.
+int reportPriorityRank(String status, String type) {
+  final normalizedStatus = status.trim().toLowerCase();
+  final normalizedType = type.trim().toUpperCase();
+  if (normalizedStatus == 'pending' && normalizedType == 'SOS') return 0;
+  if (normalizedStatus == 'pending') return 1;
+  return 2;
+}

@@ -1,30 +1,81 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:xrempit/main.dart';
+import 'package:xrempit/Components/button_mng.dart';
+import 'package:xrempit/Components/report_block.dart';
+import 'package:xrempit/Components/text_file_mng.dart';
+import 'package:xrempit/Services/fetch_report_service.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(XRempitApp());
+  testWidgets('ButtonMng renders label and triggers onTap',
+      (WidgetTester tester) async {
+    var tapped = false;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ButtonMng(
+            text: 'Sign In',
+            onTap: () => tapped = true,
+          ),
+        ),
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(find.text('Sign In'), findsOneWidget);
+    await tester.tap(find.text('Sign In'));
+    expect(tapped, isTrue);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('TextFieldMng applies hintText and obscureText',
+      (WidgetTester tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TextFieldMng(
+            controller: controller,
+            hintText: 'Password',
+            obscureText: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Password'), findsOneWidget);
+    final textField = tester.widget<TextField>(find.byType(TextField));
+    expect(textField.obscureText, isTrue);
+  });
+
+  testWidgets('ReportBlock displays report metadata',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ReportBlock(
+            reportId: 'ILL0001',
+            title: 'Illegal Racing',
+            description: 'Late night street racing',
+            date: '2026-12-03',
+            status: 'Pending',
+            location: 'Main Road',
+            time: '00:00:00',
+            type: 'Illegal Racing',
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('ILL0001  (Illegal Racing)'), findsOneWidget);
+    expect(find.text('STATUS: Pending'), findsOneWidget);
+    expect(find.text('Late night street racing'), findsOneWidget);
+  });
+
+  test('reportPriorityRank orders Pending SOS before Pending and Solved', () {
+    expect(reportPriorityRank('Pending', 'SOS'), 0);
+    expect(reportPriorityRank('Pending', 'Accident'), 1);
+    expect(reportPriorityRank('Solved', 'SOS'), 2);
   });
 }

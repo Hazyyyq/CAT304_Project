@@ -19,7 +19,10 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
-        stream: firestoreDb.collection('reports').snapshots(),
+        stream: firestoreDb
+            .collection('reports')
+            .where('Status', isEqualTo: 'Pending')
+            .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text("Error: ${snapshot.error}"));

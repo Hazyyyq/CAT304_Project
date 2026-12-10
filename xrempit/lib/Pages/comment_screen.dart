@@ -27,11 +27,20 @@ class _CommentScreenState extends State<CommentScreen> {
     super.dispose();
   }
 
-  void handleSubmit() {
+  Future<void> handleSubmit() async {
     final text = commentCtrl.text.trim();
-    if (text.isNotEmpty) {
-      submitComment(widget.reportId, text);
-      commentCtrl.clear();
+    if (text.isEmpty) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await submitComment(widget.reportId, text);
+      if (mounted) {
+        commentCtrl.clear();
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to submit comment: $e')),
+      );
     }
   }
 
@@ -59,7 +68,13 @@ class _CommentScreenState extends State<CommentScreen> {
                 }
 
                 final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-                final comments = List<String>.from(data['Comments'] ?? []);
+                final rawComments = data['Comments'] as List<dynamic>? ?? [];
+                final comments = rawComments.map((item) {
+                  if (item is Map) {
+                    return item['text']?.toString() ?? '';
+                  }
+                  return item?.toString() ?? '';
+                }).where((text) => text.isNotEmpty).toList();
 
                 if (comments.isEmpty) {
                   return const Center(child: Text('No additional info yet.'));

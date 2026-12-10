@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 //import 'dart:js' as js;
 
+import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 
 class AdminHomePage extends StatefulWidget {
@@ -66,8 +67,17 @@ class _AdminHomePageState extends State<AdminHomePage> {
             final commentData =
                 snapshot.data!.data() as Map<String, dynamic>?;
 
-            final comments =
-                List<String>.from(commentData?['Comments'] ?? []);
+            final rawComments =
+                commentData?['Comments'] as List<dynamic>? ?? [];
+            final comments = rawComments
+                .map((item) {
+                  if (item is Map) {
+                    return item['text']?.toString() ?? '';
+                  }
+                  return item?.toString() ?? '';
+                })
+                .where((text) => text.isNotEmpty)
+                .toList();
 
             return AlertDialog(
               title: const Text("Comments"),
@@ -125,37 +135,42 @@ class _AdminHomePageState extends State<AdminHomePage> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          List<QueryDocumentSnapshot> reports = snapshot.data!.docs;
+          final List<QueryDocumentSnapshot> reports = List.of(snapshot.data!.docs);
 
           if (reports.isEmpty) {
             return const Center(child: Text("No reports found"));
           }
 
-          // Sort: Pending SOS first, then other Pending, then Solved
+          // Sort: Pending SOS first, then other Pending, then Solved (newest first per tier)
           reports.sort((a, b) {
-            final statusA = a['Status'] as String;
-            final statusB = b['Status'] as String;
-            final typeA = a['Type'] ?? '';
-            final typeB = b['Type'] ?? '';
-
-            if (statusA == 'Pending' && typeA == 'SOS') return -1;
-            if (statusB == 'Pending' && typeB == 'SOS') return 1;
-
-            if (statusA == statusB) return 0;
-            return statusA == 'Pending' ? -1 : 1;
+            final dataA = a.data() as Map<String, dynamic>? ?? {};
+            final dataB = b.data() as Map<String, dynamic>? ?? {};
+            final rankA = reportPriorityRank(
+              dataA['Status']?.toString() ?? 'Pending',
+              dataA['Type']?.toString() ?? '',
+            );
+            final rankB = reportPriorityRank(
+              dataB['Status']?.toString() ?? 'Pending',
+              dataB['Type']?.toString() ?? '',
+            );
+            if (rankA != rankB) return rankA.compareTo(rankB);
+            final timeA = (dataA['Time'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+            final timeB = (dataB['Time'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+            return timeB.compareTo(timeA);
           });
 
           return ListView.builder(
             itemCount: reports.length,
             itemBuilder: (context, index) {
               final report = reports[index];
-              final id = report['ID'] ?? report.id;
-              final geoPoint = report['GeoPoint'] as GeoPoint?;
-              final status = report['Status'] as String;
-              final type = report['Type'] ?? '';
-              final details = report['Details'] ?? '';
-              final username = report['Username'] ?? '';
-              final location = report['Location'] ?? '';
+              final data = report.data() as Map<String, dynamic>? ?? {};
+              final id = data['ID']?.toString() ?? report.id;
+              final geoPoint = data['GeoPoint'] as GeoPoint?;
+              final status = data['Status']?.toString() ?? 'Pending';
+              final type = data['Type']?.toString() ?? '';
+              final details = data['Details']?.toString() ?? '';
+              final username = data['Username']?.toString() ?? '';
+              final location = data['Location']?.toString() ?? '';
 
               Color cardColor;
               if (status == 'Pending' && type == 'SOS') {
@@ -191,18 +206,20 @@ class _AdminHomePageState extends State<AdminHomePage> {
                       Row(
                         children: [
                           const Text("Location: "),
-                          geoPoint != null
-                              ? GestureDetector(
-                                  onTap: () => openMap(geoPoint),
-                                  child: Text(
-                                    "$location",
-                                    style: const TextStyle(
-                                      color: Colors.blue,
-                                      decoration: TextDecoration.underline,
+                          Expanded(
+                            child: geoPoint != null
+                                ? GestureDetector(
+                                    onTap: () => openMap(geoPoint),
+                                    child: Text(
+                                      location,
+                                      style: const TextStyle(
+                                        color: Colors.blue,
+                                        decoration: TextDecoration.underline,
+                                      ),
                                     ),
-                                  ),
-                                )
-                              : Text("$location"),
+                                  )
+                                : Text(location),
+                          ),
                         ],
                       ),
                       Text(
