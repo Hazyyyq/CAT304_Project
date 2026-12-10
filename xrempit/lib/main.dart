@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:latlong2/latlong.dart';
 
 import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
@@ -92,12 +91,6 @@ class XRempitApp extends StatelessWidget {
   }
 }
 
-// ================= Sign out =================
-
-void signOut() {
-  FirebaseAuth.instance.signOut();
-}
-
 // ================= Home Screen =================
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -107,38 +100,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String userName = '';
-  List<LatLng> userPoints = [];
-
-  @override
-  void initState() {
-    super.initState();
-    fetchUserName();
-  }
-
-  Future<void> fetchUserName() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final doc = await firestoreDb
-            .collection('users')
-            .doc(user.uid)
-            .get();
-
-        if (!mounted) return;
-        if (doc.exists) {
-          setState(() {
-            userName = doc.data()?['name'] ?? '';
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("Error fetching user name: $e");
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -157,35 +122,43 @@ class _HomeScreenState extends State<HomeScreen> {
                   constraints: BoxConstraints(
                     maxWidth: MediaQuery.of(context).size.width * 0.4,
                   ),
-                  child: StreamBuilder<DocumentSnapshot>(
-                    stream: firestoreDb
-                        .collection('users')
-                        .doc(FirebaseAuth.instance.currentUser!.uid)
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Text(
-                          'Hello, ...',
+                  child: currentUser == null
+                      ? const Text(
+                          'Hello, Guest',
                           style: TextStyle(fontSize: 14),
                           overflow: TextOverflow.ellipsis,
-                        );
-                      }
-                      if (!snapshot.hasData || !snapshot.data!.exists) {
-                        return const Text(
-                          'Hello, User',
-                          style: TextStyle(fontSize: 14),
-                          overflow: TextOverflow.ellipsis,
-                        );
-                      }
-                      final userData = snapshot.data!.data() as Map<String, dynamic>;
-                      final username = userData['name'] ?? 'User';
-                      return Text(
-                        'Hello, $username',
-                        style: const TextStyle(fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
-                      );
-                    },
-                  ),
+                        )
+                      : StreamBuilder<DocumentSnapshot>(
+                          stream: firestoreDb
+                              .collection('users')
+                              .doc(currentUser.uid)
+                              .snapshots(),
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Text(
+                                'Hello, ...',
+                                style: TextStyle(fontSize: 14),
+                                overflow: TextOverflow.ellipsis,
+                              );
+                            }
+                            if (!snapshot.hasData || !snapshot.data!.exists) {
+                              return const Text(
+                                'Hello, User',
+                                style: TextStyle(fontSize: 14),
+                                overflow: TextOverflow.ellipsis,
+                              );
+                            }
+                            final userData =
+                                snapshot.data!.data() as Map<String, dynamic>?;
+                            final username = userData?['name'] ?? 'User';
+                            return Text(
+                              'Hello, $username',
+                              style: const TextStyle(fontSize: 14),
+                              overflow: TextOverflow.ellipsis,
+                            );
+                          },
+                        ),
                 ),
               ],
             ),

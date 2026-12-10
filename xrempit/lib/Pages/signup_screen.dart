@@ -22,6 +22,15 @@ class _SignupScreenState extends State<SignupScreen> {
 
   bool isLoading = false;
 
+  @override
+  void dispose() {
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    passCtrl.dispose();
+    confirmPassCtrl.dispose();
+    super.dispose();
+  }
+
   void regUser() async {
     // Show loading spinner
     setState(() => isLoading = true);

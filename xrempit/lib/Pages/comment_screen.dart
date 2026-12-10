@@ -27,11 +27,20 @@ class _CommentScreenState extends State<CommentScreen> {
     super.dispose();
   }
 
-  void handleSubmit() {
+  Future<void> handleSubmit() async {
     final text = commentCtrl.text.trim();
-    if (text.isNotEmpty) {
-      submitComment(widget.reportId, text);
-      commentCtrl.clear();
+    if (text.isEmpty) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await submitComment(widget.reportId, text);
+      if (mounted) {
+        commentCtrl.clear();
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to submit comment: $e')),
+      );
     }
   }
 

@@ -15,13 +15,11 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController emailCtrl = TextEditingController();
   final TextEditingController passCtrl = TextEditingController();
-  final TextEditingController usernameCtrl = TextEditingController();
 
   @override
   void dispose() {
     emailCtrl.dispose();
     passCtrl.dispose();
-    usernameCtrl.dispose();
     super.dispose();
   }
 
@@ -49,6 +47,9 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         wrongCredentialMessage();
       }
+    } catch (_) {
+      if (mounted) Navigator.pop(context); // Close loading dialog
+      wrongCredentialMessage();
     }
   }
 

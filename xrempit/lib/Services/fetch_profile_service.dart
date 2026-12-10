@@ -18,6 +18,22 @@ class UserProfileDetails {
     this.role = 'user',
     required this.timeCreated,
   });
+
+  factory UserProfileDetails.fromMap(Map<String, dynamic> data) {
+    final rawCreatedAt = data['createdAt'];
+    final String formattedDate = rawCreatedAt is Timestamp
+        ? rawCreatedAt.toDate().toString()
+        : (rawCreatedAt?.toString() ?? '');
+
+    return UserProfileDetails(
+      username: data['name']?.toString() ?? '',
+      course: data['course']?.toString() ?? '',
+      emergencyContact: data['emergency_contact']?.toString() ?? '',
+      email: data['email']?.toString() ?? '',
+      role: data['role']?.toString() ?? 'user',
+      timeCreated: formattedDate,
+    );
+  }
 }
 
 Future<UserProfileDetails> fetchUserInfo(String uid) async {
@@ -29,20 +45,7 @@ Future<UserProfileDetails> fetchUserInfo(String uid) async {
         .get();
 
     if (doc.exists) {
-      final data = doc.data() ?? {};
-      final rawCreatedAt = data['createdAt'];
-      final String formattedDate = rawCreatedAt is Timestamp
-          ? rawCreatedAt.toDate().toString()
-          : (rawCreatedAt?.toString() ?? '');
-
-      return UserProfileDetails(
-        username: data['name'] ?? '',
-        course: data['course'] ?? '',
-        emergencyContact: data['emergency_contact'] ?? '',
-        email: data['email'] ?? '',
-        role: data['role'] ?? 'user',
-        timeCreated: formattedDate,
-      );
+      return UserProfileDetails.fromMap(doc.data() ?? {});
     }
   } catch (e) {
     debugPrint("Error fetching user info: $e");

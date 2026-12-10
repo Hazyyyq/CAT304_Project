@@ -11,9 +11,7 @@ class ReportBlock extends StatelessWidget {
   final String time;
   final String type; // added type field
 
-  final commentCtrl = TextEditingController();
-
-  ReportBlock({super.key, 
+  const ReportBlock({super.key, 
     required this.title,
     required this.reportId,
     required this.description,
