@@ -3,9 +3,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/profile_block.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/firestore_service.dart';
-import '../Components/profile_block.dart';
+import '../Theme/app_theme.dart';
 
 class UserProfilesScreen extends StatefulWidget {
   const UserProfilesScreen({super.key});
@@ -18,10 +19,15 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('User Profile'),
+        actions: const [
+          ThemeToggleButton(color: Color(0xFFF8FAFC)),
+        ],
       ),
       body: user == null
           ? const Center(child: Text('Not signed in'))
@@ -46,62 +52,115 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                     : 'Unknown';
 
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  padding: const EdgeInsets.all(20),
                   child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.account_circle, size: 100),
-                        const SizedBox(height: 24),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                          child: Column(
-                            children: [
-                              ProfileBlock(
-                                text: 'Username',
-                                detailsText: userInfo.username,
-                                typeDetails: 'name',
-                                isEditable: true,
-                              ),
-                              ProfileBlock(
-                                text: "Course",
-                                detailsText: userInfo.course,
-                                typeDetails: 'course',
-                                isEditable: true,
-                              ),
-                              ProfileBlock(
-                                text: "Emergency Contact",
-                                detailsText: userInfo.emergencyContact,
-                                typeDetails: 'emergency_contact',
-                                isEditable: true,
-                              ),
-                              ProfileBlock(
-                                text: "Email",
-                                detailsText: userInfo.email,
-                                typeDetails: 'email',
-                                isEditable: false,
-                              ),
-                              ProfileBlock(
-                                text: "Account Created On",
-                                detailsText: formattedTimestamp,
-                                typeDetails: 'createdAt',
-                                isEditable: false,
-                              ),
-                            ],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        children: [
+                          CircleAvatar(
+                            radius: 42,
+                            backgroundColor: theme.colorScheme.secondary
+                                .withValues(alpha: 0.14),
+                            child: Icon(
+                              Icons.person_outline,
+                              size: 46,
+                              color: theme.colorScheme.secondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 32),
-                        ElevatedButton(
-                          onPressed: () async {
-                            final navigator = Navigator.of(context);
-                            await FirebaseAuth.instance.signOut();
-                            if (mounted) {
-                              navigator.popUntil((route) => route.isFirst);
-                            }
-                          },
-                          child: const Text('Logout'),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Text(
+                            userInfo.username.isNotEmpty
+                                ? userInfo.username
+                                : 'Civilian Reporter',
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          ProfileBlock(
+                            text: 'Username',
+                            detailsText: userInfo.username,
+                            typeDetails: 'name',
+                            isEditable: true,
+                          ),
+                          ProfileBlock(
+                            text: 'Course',
+                            detailsText: userInfo.course,
+                            typeDetails: 'course',
+                            isEditable: true,
+                          ),
+                          ProfileBlock(
+                            text: 'Emergency Contact',
+                            detailsText: userInfo.emergencyContact,
+                            typeDetails: 'emergency_contact',
+                            isEditable: true,
+                          ),
+                          ProfileBlock(
+                            text: 'Email',
+                            detailsText: userInfo.email,
+                            typeDetails: 'email',
+                            isEditable: false,
+                          ),
+                          ProfileBlock(
+                            text: 'Account Created On',
+                            detailsText: formattedTimestamp,
+                            typeDetails: 'createdAt',
+                            isEditable: false,
+                          ),
+                          const SizedBox(height: 10),
+                          ValueListenableBuilder<ThemeMode>(
+                            valueListenable: appThemeMode,
+                            builder: (context, mode, _) {
+                              final isDark = Theme.of(context).brightness ==
+                                  Brightness.dark;
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: statusColors.cardBorder,
+                                  ),
+                                ),
+                                child: SwitchListTile(
+                                  title: const Text(
+                                    'Dark Mode',
+                                    style: TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    isDark
+                                        ? 'Dark theme enabled'
+                                        : 'Light theme enabled',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: statusColors.mutedText,
+                                    ),
+                                  ),
+                                  value: isDark,
+                                  onChanged: (_) => toggleAppTheme(context),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final navigator = Navigator.of(context);
+                                await FirebaseAuth.instance.signOut();
+                                if (mounted) {
+                                  navigator.popUntil((route) => route.isFirst);
+                                }
+                              },
+                              icon: const Icon(Icons.logout),
+                              label: const Text('Logout'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );

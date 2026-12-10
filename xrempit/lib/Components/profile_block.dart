@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-
 import 'package:firebase_auth/firebase_auth.dart';
-//import 'package:xrempit/comp_manager/FetchMng/FetchProfile.dart';
+
 import '../Services/edit_profile_service.dart';
+import '../Theme/app_theme.dart';
 
 class ProfileBlock extends StatelessWidget {
   final String text;
@@ -20,28 +20,54 @@ class ProfileBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: statusColors.cardBorder),
+      ),
       child: Row(
         children: [
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 8),
-              color: Colors.grey[200],
-              padding: const EdgeInsets.fromLTRB(10, 14, 10, 14),
-              child: Text(
-                '$text: $detailsText',
-                style: const TextStyle(fontSize: 18),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusColors.mutedText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detailsText.trim().isEmpty ? 'Not set' : detailsText,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: detailsText.trim().isEmpty
+                        ? statusColors.mutedText
+                        : theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
           if (isEditable)
             IconButton(
-              icon: const Icon(Icons.edit),
+              icon: Icon(
+                Icons.edit_outlined,
+                color: theme.colorScheme.secondary,
+              ),
+              tooltip: 'Edit $text',
               onPressed: () {
-                debugPrint("Edit button pressed for $text details: $typeDetails");
-                final TextEditingController controller =
-                    TextEditingController(text: detailsText);
+                final controller = TextEditingController(text: detailsText);
 
                 showDialog(
                   context: context,
@@ -50,23 +76,23 @@ class ProfileBlock extends StatelessWidget {
                       title: Text('Edit $text'),
                       content: TextField(
                         controller: controller,
-                        decoration: InputDecoration(hintText: 'Enter new $text'),
+                        decoration: InputDecoration(
+                          hintText: 'Enter new $text',
+                        ),
                       ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(dialogContext),
                           child: const Text('Cancel'),
                         ),
-                        TextButton(
+                        ElevatedButton(
                           onPressed: () async {
                             final newText = controller.text.trim();
                             final user = FirebaseAuth.instance.currentUser;
                             if (newText.isEmpty || user == null) return;
 
-                            final messenger =
-                                ScaffoldMessenger.of(context);
-                            final dialogNavigator =
-                                Navigator.of(dialogContext);
+                            final messenger = ScaffoldMessenger.of(context);
+                            final dialogNavigator = Navigator.of(dialogContext);
 
                             final editDetails = EditProfileDetails(
                               profileType: typeDetails,

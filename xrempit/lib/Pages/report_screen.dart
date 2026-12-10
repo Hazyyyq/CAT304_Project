@@ -1,16 +1,18 @@
 import 'dart:typed_data';
 
-import "package:flutter/material.dart";
+import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../Components/button_mng.dart';
 import '../Components/text_file_mng.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/type_report_counter_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/media_upload_service.dart';
+import '../Theme/app_theme.dart';
 import 'camera_screen.dart';
 
 class ReportScreen extends StatefulWidget {
@@ -21,7 +23,14 @@ class ReportScreen extends StatefulWidget {
 }
 
 class _ReportScreenState extends State<ReportScreen> {
-  String category = "Illegal Racing";
+  static const List<String> _categories = [
+    'Illegal Racing',
+    'Gathering',
+    'Accident',
+    'Other',
+  ];
+
+  String category = 'Illegal Racing';
 
   final TextEditingController detailsCtrl = TextEditingController();
   final TextEditingController locCtrl = TextEditingController();
@@ -34,7 +43,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _pickFromGallery() async {
     final result = await _mediaService.pickImage(ImageSource.gallery);
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         selectedImageBytes = result.bytes;
         selectedImageName = result.file.name;
@@ -43,9 +52,9 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _openCamera() async {
-    final result = await Navigator.push<({Uint8List bytes, String name})> (
+    final result = await Navigator.push<({Uint8List bytes, String name})>(
       context,
-      MaterialPageRoute(builder: (_) => const CameraService())
+      MaterialPageRoute(builder: (_) => const CameraService()),
     );
 
     if (result != null && mounted) {
@@ -63,85 +72,6 @@ class _ReportScreenState extends State<ReportScreen> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Report Sightings')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            DropdownButton<String>(
-              value: category,
-              itemHeight: 56,
-              items: ["Illegal Racing", "Gathering", "Accident", "Other"].map((e) {
-                return DropdownMenuItem(value: e, child: Text(e));
-              }).toList(),
-              onChanged: (val) {
-                if (val == null) return;
-                setState(() {
-                  category = val;
-                });
-              },
-            ),
-            const SizedBox(height: 16),
-            if (selectedImageBytes != null) ...[
-              Image.memory(
-                selectedImageBytes!,
-                height: 240,
-                cacheWidth: 400,
-                fit: BoxFit.cover,
-              ),
-              const SizedBox(height: 16),
-            ],
-            OutlinedButton.icon(
-              onPressed: isLoading ? null : _openCamera,
-              icon: const Icon(Icons.camera_alt),
-              label: const Text('Take Photo'),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: isLoading ? null : _pickFromGallery,
-              icon: const Icon(Icons.folder_open),
-              label: Text(selectedImageName ?? 'Choose Image from Folder'),
-            ),
-            const SizedBox(height: 16),
-            TextFieldMng(
-              controller: detailsCtrl,
-              obscureText: false,
-              hintText: "Describe incident (Optional)",
-            ),
-            const SizedBox(height: 16),
-            TextFieldMng(
-              controller: locCtrl,
-              obscureText: false,
-              hintText: "Location (Optional)",
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: isLoading
-                  ? null
-                  : () {
-                      submitReport(
-                        category,
-                        detailsCtrl.text.trim(),
-                        locCtrl.text.trim(),
-                      );
-                    },
-              child: isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Submit Report'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> addReport(
     String userName,
     String userId,
@@ -151,25 +81,25 @@ class _ReportScreenState extends State<ReportScreen> {
     String reportId,
   ) async {
     final locDetails = await getCurrentLocation();
-    debugPrint("Location fetched: $locDetails");
+    debugPrint('Location fetched: $locDetails');
 
     final GeoPoint geoPoint = locDetails != null
         ? GeoPoint(locDetails.latitude, locDetails.longitude)
         : const GeoPoint(0, 0);
 
-    await firestoreDb.collection("reports").add({
-      "Details": details,
-      "ID": reportId,
-      "Location": location,
-      "GeoPoint": geoPoint,
-      "Status": "Pending",
-      "Time": FieldValue.serverTimestamp(),
-      "Type": type,
-      "Username": userName,
-      "UserID": userId,
+    await firestoreDb.collection('reports').add({
+      'Details': details,
+      'ID': reportId,
+      'Location': location,
+      'GeoPoint': geoPoint,
+      'Status': 'Pending',
+      'Time': FieldValue.serverTimestamp(),
+      'Type': type,
+      'Username': userName,
+      'UserID': userId,
     });
 
-    debugPrint("Report submitted successfully.");
+    debugPrint('Report submitted successfully.');
   }
 
   void _showDialogMessage(String title, String message) {
@@ -179,7 +109,7 @@ class _ReportScreenState extends State<ReportScreen> {
         title: Text(title),
         content: Text(message),
         actions: [
-          TextButton(
+          ElevatedButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('OK'),
           ),
@@ -221,15 +151,212 @@ class _ReportScreenState extends State<ReportScreen> {
         selectedImageBytes = null;
         selectedImageName = null;
       });
-      _showDialogMessage('Success', 'Report Submitted!');
+      _showDialogMessage('Report Submitted', 'Sighting $reportId has been logged.');
     } catch (e) {
-      debugPrint("Error submitting report: $e");
+      debugPrint('Error submitting report: $e');
       if (!mounted) return;
-      _showDialogMessage('Error', 'Failed to submit report: $e');
+      _showDialogMessage('Submission Error', 'Failed to submit report: $e');
     } finally {
       if (mounted) {
         setState(() => isLoading = false);
       }
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Report Sighting'),
+        actions: const [
+          ThemeToggleButton(color: Color(0xFFF8FAFC)),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Incident Evidence',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'GPS location is captured automatically upon submission.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: statusColors.mutedText,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                            ),
+                            onPressed: isLoading ? null : _openCamera,
+                            icon: const Icon(Icons.camera_alt_outlined, size: 19),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Take Photo',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                            ),
+                            onPressed: isLoading ? null : _pickFromGallery,
+                            icon: const Icon(
+                              Icons.photo_library_outlined,
+                              size: 19,
+                            ),
+                            label: Text(
+                              selectedImageName ?? 'Gallery',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (selectedImageBytes != null) ...[
+                      const SizedBox(height: 14),
+                      Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(
+                              selectedImageBytes!,
+                              width: double.infinity,
+                              height: 240,
+                              cacheWidth: 600,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: IconButton.filled(
+                              style: IconButton.styleFrom(
+                                backgroundColor: Colors.black54,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: isLoading
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        selectedImageBytes = null;
+                                        selectedImageName = null;
+                                      });
+                                    },
+                              icon: const Icon(Icons.close, size: 18),
+                              tooltip: 'Remove photo',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    Text(
+                      'Category',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _categories.map((item) {
+                        final selected = category == item;
+                        return ChoiceChip(
+                          label: Text(item),
+                          selected: selected,
+                          selectedColor:
+                              theme.colorScheme.primary.withValues(alpha: 0.16),
+                          labelStyle: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
+                          side: BorderSide(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : statusColors.cardBorder,
+                          ),
+                          onSelected: isLoading
+                              ? null
+                              : (isSelected) {
+                                  if (isSelected) {
+                                    setState(() => category = item);
+                                  }
+                                },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 20),
+                    TextFieldMng(
+                      controller: detailsCtrl,
+                      obscureText: false,
+                      hintText: 'Describe incident (Optional)',
+                      prefixIcon: Icons.notes_outlined,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFieldMng(
+                      controller: locCtrl,
+                      obscureText: false,
+                      hintText: 'Landmark or road name (Optional)',
+                      prefixIcon: Icons.location_on_outlined,
+                    ),
+                    const SizedBox(height: 24),
+                    ButtonMng(
+                      onTap: () => submitReport(
+                        category,
+                        detailsCtrl.text.trim(),
+                        locCtrl.text.trim(),
+                      ),
+                      text: 'Submit Report',
+                      isLoading: isLoading,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
