@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../Pages/comment_screen.dart';
+import '../Theme/app_theme.dart';
+import 'status_pill.dart';
 
 class ReportBlock extends StatelessWidget {
   final String title;
@@ -9,9 +12,10 @@ class ReportBlock extends StatelessWidget {
   final String status;
   final String location;
   final String time;
-  final String type; // added type field
+  final String type;
 
-  const ReportBlock({super.key, 
+  const ReportBlock({
+    super.key,
     required this.title,
     required this.reportId,
     required this.description,
@@ -19,125 +23,139 @@ class ReportBlock extends StatelessWidget {
     required this.status,
     required this.location,
     required this.time,
-    required this.type, // pass type here
+    required this.type,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Determine card color
-    Color cardColor;
-    if (status == 'Solved') {
-      cardColor = Colors.green.shade50;
-    } else if (status == 'Pending' && type == 'SOS') {
-      cardColor = Colors.red.shade100;
-    } else {
-      cardColor = Colors.yellow.shade100;
-    }
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: Container(
-        decoration: BoxDecoration(
-          color: cardColor, // dynamic color
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 6,
-              offset: Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title and Status
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      "$reportId  ($title)",
-                      style: const TextStyle(
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                  Text(
-                    "STATUS: $status",
-                    style: const TextStyle(
-                      fontSize: 14.0,
-                      color: Colors.grey,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  decoration: BoxDecoration(
+                    color: statusColors.inputFill,
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Description
-              Container(
-                constraints: BoxConstraints(maxHeight: 140),
-                child: SingleChildScrollView(
                   child: Text(
-                    description,
-                    style: const TextStyle(fontSize: 16.0, color: Colors.black87),
+                    reportId,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                StatusPill(status: status, type: type),
+              ],
+            ),
+            if (description.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  height: 1.4,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 16,
+                  color: statusColors.mutedText,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    location.trim().isEmpty ? 'GPS pin recorded' : location,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: statusColors.mutedText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  Icons.access_time,
+                  size: 15,
+                  color: statusColors.mutedText,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '$date · $time',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: statusColors.mutedText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => CommentScreen(
+                        reportId: reportId,
+                        title: title,
+                      ),
+                    ),
+                  );
+                },
+                icon: Icon(
+                  Icons.chat_bubble_outline,
+                  size: 18,
+                  color: theme.colorScheme.secondary,
+                ),
+                label: Text(
+                  'Updates & Comments',
+                  style: TextStyle(
+                    color: theme.colorScheme.secondary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              // Location and Date/Time
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    location,
-                    style: const TextStyle(fontSize: 14.0, color: Colors.grey),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        date,
-                        style: const TextStyle(fontSize: 14.0, color: Colors.grey),
-                      ),
-                      Text(
-                        time,
-                        style: const TextStyle(fontSize: 14.0, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Buttons Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.add_comment, color: Colors.blueAccent),
-                    tooltip: 'View Comments',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => CommentScreen(
-                            reportId: reportId,
-                            title: title,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  // Resolve button can be added here later
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

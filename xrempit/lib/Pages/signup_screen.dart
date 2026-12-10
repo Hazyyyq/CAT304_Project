@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../Components/text_file_mng.dart';
 import '../Components/button_mng.dart';
+import '../Components/text_file_mng.dart';
+import '../Components/xrempit_logo.dart';
 import '../Services/firestore_service.dart';
+import '../Theme/app_theme.dart';
 
 class SignupScreen extends StatefulWidget {
   final Function()? onTap;
@@ -31,8 +33,7 @@ class _SignupScreenState extends State<SignupScreen> {
     super.dispose();
   }
 
-  void regUser() async {
-    // Show loading spinner
+  Future<void> regUser() async {
     setState(() => isLoading = true);
 
     try {
@@ -40,39 +41,35 @@ class _SignupScreenState extends State<SignupScreen> {
         throw FirebaseAuthException(code: 'password-not-matched');
       }
 
-      // ✅ Create user with Firebase Auth
-      UserCredential userCredential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
+      final UserCredential userCredential =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: emailCtrl.text.trim(),
         password: passCtrl.text.trim(),
       );
 
-      String uid = userCredential.user!.uid;
+      final String uid = userCredential.user!.uid;
 
-      // ✅ Save extra details in Firestore
-      await firestoreDb.collection("users").doc(uid).set({
-        "name": nameCtrl.text.trim(),
-        "email": emailCtrl.text.trim(),
-        "role": "user",
-        "createdAt": FieldValue.serverTimestamp(),
+      await firestoreDb.collection('users').doc(uid).set({
+        'name': nameCtrl.text.trim(),
+        'email': emailCtrl.text.trim(),
+        'role': 'user',
+        'createdAt': FieldValue.serverTimestamp(),
       });
 
       if (!mounted) return;
       setState(() => isLoading = false);
       _showSuccessDialog();
-    } 
-    
-    on FirebaseAuthException catch (e) {
+    } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => isLoading = false);
       if (e.code == 'password-not-matched') {
-        _showErrorDialog('Passwords do not match');
+        _showErrorDialog('Passwords do not match.');
       } else if (e.code == 'email-already-in-use') {
-        _showErrorDialog('Email already in use');
+        _showErrorDialog('This email is already registered.');
       } else if (e.code == 'invalid-email') {
-        _showErrorDialog('Invalid email');
+        _showErrorDialog('Please enter a valid email address.');
       } else if (e.code == 'weak-password') {
-        _showErrorDialog('Password too weak (min 6 characters)');
+        _showErrorDialog('Password is too weak (minimum 6 characters).');
       } else {
         _showErrorDialog('Registration failed: ${e.code}');
       }
@@ -87,7 +84,16 @@ class _SignupScreenState extends State<SignupScreen> {
   void _showErrorDialog(String message) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(title: Text('Error'), content: Text(message)),
+      builder: (context) => AlertDialog(
+        title: const Text('Registration Error'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -95,12 +101,12 @@ class _SignupScreenState extends State<SignupScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Success'),
-        content: Text('Account created successfully!'),
+        title: const Text('Account Created'),
+        content: const Text('Your XRempit account is ready.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // go back to login
-            child: Text('OK'),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
           ),
         ],
       ),
@@ -109,39 +115,91 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
     return Scaffold(
-      appBar: AppBar(title: Text('Sign Up')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            TextFieldMng(controller: nameCtrl, obscureText: false, hintText: 'Full Name'),
-            SizedBox(height: 16),
-            TextFieldMng(controller: emailCtrl, obscureText: false, hintText: 'Email'),
-            SizedBox(height: 16),
-            TextFieldMng(controller: passCtrl, obscureText: true, hintText: 'Password'),
-            SizedBox(height: 16),
-            TextFieldMng(controller: confirmPassCtrl, obscureText: true, hintText: 'Confirm Password'),
-            SizedBox(height: 25),
-            isLoading
-                ? CircularProgressIndicator()
-                : ButtonMng(onTap: regUser, text: "Sign Up"),
-            SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text("Already a member?"),
-                SizedBox(width: 4),
-                GestureDetector(
-                  onTap: widget.onTap,
-                  child: Text(
-                    "Login now",
-                    style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold),
-                  ),
-                )
-              ],
-            )
-          ],
+      appBar: AppBar(
+        title: const Text('Create Account'),
+        actions: const [
+          ThemeToggleButton(color: Color(0xFFF8FAFC)),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const XRempitBrandMark(iconSize: 36, fontSize: 24),
+                    const SizedBox(height: 24),
+                    TextFieldMng(
+                      controller: nameCtrl,
+                      obscureText: false,
+                      hintText: 'Full Name',
+                      prefixIcon: Icons.person_outline,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFieldMng(
+                      controller: emailCtrl,
+                      obscureText: false,
+                      hintText: 'Email',
+                      prefixIcon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFieldMng(
+                      controller: passCtrl,
+                      obscureText: true,
+                      hintText: 'Password',
+                      prefixIcon: Icons.lock_outline,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFieldMng(
+                      controller: confirmPassCtrl,
+                      obscureText: true,
+                      hintText: 'Confirm Password',
+                      prefixIcon: Icons.lock_reset_outlined,
+                    ),
+                    const SizedBox(height: 22),
+                    ButtonMng(
+                      onTap: regUser,
+                      text: 'Sign Up',
+                      isLoading: isLoading,
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          'Already a member?',
+                          style: TextStyle(color: statusColors.mutedText),
+                        ),
+                        GestureDetector(
+                          onTap: widget.onTap,
+                          child: Text(
+                            'Login now',
+                            style: TextStyle(
+                              color: theme.colorScheme.secondary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

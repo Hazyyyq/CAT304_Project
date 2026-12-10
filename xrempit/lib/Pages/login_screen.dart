@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../Components/text_file_mng.dart';
 import '../Components/button_mng.dart';
+import '../Components/text_file_mng.dart';
+import '../Components/xrempit_logo.dart';
+import '../Theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
   final Function()? onTap;
@@ -36,118 +38,126 @@ class _LoginScreenState extends State<LoginScreen> {
         password: passCtrl.text.trim(),
       );
 
-      if (mounted) Navigator.pop(context); // Close loading dialog
+      if (mounted) Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
-      if (mounted) Navigator.pop(context); // Close loading dialog
+      if (mounted) Navigator.pop(context);
 
       if (e.code == 'user-not-found') {
-        wrongEmailMessage();
+        _showAuthError('Account Not Found', 'No account exists for this email.');
       } else if (e.code == 'wrong-password') {
-        wrongPassMessage();
+        _showAuthError('Incorrect Password', 'Please check your password and try again.');
       } else {
-        wrongCredentialMessage();
+        _showAuthError('Sign In Failed', 'Incorrect email or password.');
       }
     } catch (_) {
-      if (mounted) Navigator.pop(context); // Close loading dialog
-      wrongCredentialMessage();
+      if (mounted) Navigator.pop(context);
+      _showAuthError('Sign In Failed', 'Unable to sign in right now. Please try again.');
     }
   }
 
-  void wrongCredentialMessage() {
+  void _showAuthError(String title, String message) {
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (context) => const AlertDialog(
-        title: Text('Incorrect Credentials'),
-      ),
-    );
-  }
-
-  void wrongEmailMessage() {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => const AlertDialog(
-        title: Text('Incorrect Email'),
-      ),
-    );
-  }
-
-  void wrongPassMessage() {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => const AlertDialog(
-        title: Text('Incorrect Password'),
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 25.0),
-        child: Center(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text.rich(
-                  TextSpan(
-                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                    children: [
-                      TextSpan(
-                        text: 'X',
-                        style: TextStyle(color: Color(0xFFFF0000)),
-                      ),
-                      TextSpan(text: 'Rempit'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 40),
-
-                TextFieldMng(
-                  controller: emailCtrl,
-                  hintText: 'Email',
-                  obscureText: false,
-                ),
-                const SizedBox(height: 16),
-
-                TextFieldMng(
-                  controller: passCtrl,
-                  hintText: 'Password',
-                  obscureText: true,
-                ),
-                const SizedBox(height: 16),
-
-                ButtonMng(
-                  onTap: signUser,
-                  text: "Sign In",
-                ),
-                const SizedBox(height: 16),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text("Not a member?"),
-                    const SizedBox(width: 4),
-                    GestureDetector(
-                      onTap: widget.onTap,
-                      child: const Text(
-                        "Register now",
-                        style: TextStyle(
-                          color: Colors.blueAccent,
-                          fontWeight: FontWeight.bold,
-                        ),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const XRempitBrandMark(iconSize: 42, fontSize: 28),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Sign in to report sightings & view live alerts',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: statusColors.mutedText,
+                            ),
+                          ),
+                          const SizedBox(height: 28),
+                          TextFieldMng(
+                            controller: emailCtrl,
+                            hintText: 'Email',
+                            obscureText: false,
+                            prefixIcon: Icons.email_outlined,
+                            keyboardType: TextInputType.emailAddress,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFieldMng(
+                            controller: passCtrl,
+                            hintText: 'Password',
+                            obscureText: true,
+                            prefixIcon: Icons.lock_outline,
+                          ),
+                          const SizedBox(height: 20),
+                          ButtonMng(
+                            onTap: signUser,
+                            text: 'Sign In',
+                          ),
+                          const SizedBox(height: 18),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                'Not a member?',
+                                style: TextStyle(color: statusColors.mutedText),
+                              ),
+                              GestureDetector(
+                                onTap: widget.onTap,
+                                child: Text(
+                                  'Register now',
+                                  style: TextStyle(
+                                    color: theme.colorScheme.secondary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
+            const Positioned(
+              top: 8,
+              right: 8,
+              child: ThemeToggleButton(),
+            ),
+          ],
         ),
       ),
     );
