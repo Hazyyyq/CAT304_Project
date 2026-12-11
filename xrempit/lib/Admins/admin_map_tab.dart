@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
@@ -44,10 +45,11 @@ class _AdminMapTabState extends State<AdminMapTab> {
 
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) {
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -87,6 +89,13 @@ class _AdminMapTabState extends State<AdminMapTab> {
                     StatusPill(status: report.status, type: report.type),
                   ],
                 ),
+                if (report.imageURL.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ReportImagePreview(
+                    url: report.imageURL,
+                    height: 150,
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Text(
                   report.description.trim().isEmpty

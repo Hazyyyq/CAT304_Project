@@ -122,7 +122,7 @@ class AdminReportItem {
             .toList()
         : const [];
 
-    final rawImage = data['imageURL'] ?? data['ImageURL'];
+    final imageURL = extractReportImageUrl(data);
     final rawEvidence = data['evidenceURL'] ?? data['EvidenceURL'];
 
     return AdminReportItem(
@@ -141,7 +141,7 @@ class AdminReportItem {
       geoPoint: data['GeoPoint'] is GeoPoint ? data['GeoPoint'] as GeoPoint : null,
       userId: data['UserID']?.toString() ?? '',
       username: data['Username']?.toString() ?? 'Unknown',
-      imageURL: rawImage?.toString().trim() ?? '',
+      imageURL: imageURL,
       aiViolations: violations,
       assignedOfficer: data['assignedOfficer']?.toString().trim() ?? '',
       officerNote: data['officerNote']?.toString().trim() ?? '',
@@ -177,6 +177,17 @@ Future<List<ReportDetails>> fetchReports() async {
 bool isSolvedStatus(String status) {
   final normalized = status.trim().toLowerCase();
   return normalized == 'solved' || normalized == 'resolved';
+}
+
+bool isPublicMapVisibleStatus(String status) {
+  final normalized = status.trim().toLowerCase();
+  return normalized == 'pending' || normalized == 'in progress';
+}
+
+String extractReportImageUrl(Map<String, dynamic> data) {
+  final lower = data['imageURL']?.toString().trim() ?? '';
+  if (lower.isNotEmpty) return lower;
+  return data['ImageURL']?.toString().trim() ?? '';
 }
 
 bool isReportOlderThan24Hours(DateTime reportTime, {DateTime? now}) {

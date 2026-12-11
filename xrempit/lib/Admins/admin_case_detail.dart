@@ -1,10 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../Components/comment_message_tile.dart';
+import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Services/admin_audit_service.dart';
+import '../Services/comment_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -124,7 +128,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
           final currentReport = report;
           final expired24h = currentReport.isOlderThan24h();
           final visibleOnPublicMap =
-              currentReport.status == 'Pending' && !expired24h;
+              isPublicMapVisibleStatus(currentReport.status) && !expired24h;
           final formattedTime = DateFormat('dd MMM yyyy · HH:mm:ss')
               .format(currentReport.timestamp);
 
@@ -267,7 +271,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (currentReport.imageURL.isNotEmpty)
-                            _NetworkImagePreview(url: currentReport.imageURL)
+                            ReportImagePreview(url: currentReport.imageURL)
                           else
                             _EmptyNoteRow(
                               icon: Icons.image_not_supported_outlined,
@@ -327,7 +331,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                               ),
                             if (currentReport.evidenceURL.isNotEmpty) ...[
                               const SizedBox(height: 10),
-                              _NetworkImagePreview(
+                              ReportImagePreview(
                                 url: currentReport.evidenceURL,
                               ),
                             ],
@@ -470,15 +474,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                               as Map<String, dynamic>?;
                           final rawComments =
                               commentData?['Comments'] as List<dynamic>? ?? [];
-                          final comments = rawComments
-                              .map((item) {
-                                if (item is Map) {
-                                  return item['text']?.toString() ?? '';
-                                }
-                                return item?.toString() ?? '';
-                              })
-                              .where((t) => t.isNotEmpty)
-                              .toList();
+                          final comments = parseCommentEntries(rawComments);
 
                           if (comments.isEmpty) {
                             return _EmptyNoteRow(
@@ -488,16 +484,24 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                             );
                           }
 
+                          String? currentUid;
+                          try {
+                            currentUid = FirebaseAuth.instance.currentUser?.uid;
+                          } catch (_) {
+                            currentUid = null;
+                          }
+
                           return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: comments
-                                .map(
-                                  (c) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Text('• $c'),
-                                  ),
-                                )
-                                .toList(),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: List.generate(comments.length, (index) {
+                              final entry = comments[index];
+                              return CommentMessageTile(
+                                entry: entry,
+                                isMine: isCurrentUserComment(entry, currentUid),
+                                showProfile:
+                                    shouldShowCommentProfile(comments, index),
+                              );
+                            }),
                           );
                         },
                       ),
@@ -858,40 +862,6 @@ class _EmptyNoteRow extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _NetworkImagePreview extends StatelessWidget {
-  final String url;
-
-  const _NetworkImagePreview({required this.url});
-
-  @override
-  Widget build(BuildContext context) {
-    final statusColors = XRempitStatusColors.of(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        url,
-        height: 220,
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          height: 100,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: statusColors.inputFill,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(
-              'Unable to load image preview.',
-              style: TextStyle(color: statusColors.mutedText),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
