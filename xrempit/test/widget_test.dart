@@ -1,13 +1,24 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:xrempit/Admins/admin_archive_tab.dart';
+import 'package:xrempit/Admins/admin_case_detail.dart';
 import 'package:xrempit/Components/button_mng.dart';
+import 'package:xrempit/Components/comment_message_tile.dart';
+import 'package:xrempit/Components/dev_user_switcher.dart';
 import 'package:xrempit/Components/profile_block.dart';
 import 'package:xrempit/Components/report_block.dart';
+import 'package:xrempit/Components/report_image_preview.dart';
+import 'package:xrempit/Components/status_pill.dart';
 import 'package:xrempit/Components/text_file_mng.dart';
 import 'package:xrempit/Components/xrempit_logo.dart';
+import 'package:xrempit/Pages/heatmap_screen.dart';
 import 'package:xrempit/Pages/login_screen.dart';
+import 'package:xrempit/Pages/report_list_screen.dart';
 import 'package:xrempit/Pages/report_screen.dart';
+import 'package:xrempit/Services/admin_audit_service.dart';
+import 'package:xrempit/Services/comment_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
 import 'package:xrempit/main.dart';
@@ -114,15 +125,15 @@ void main() {
               child: Column(
                 children: [
                   ReportBlock(
-                    reportId: 'SOS0009',
-                    title: 'SOS',
+                    reportId: 'ILL0009',
+                    title: 'Illegal Racing',
                     description:
                         'Very long incident description with many words to ensure wrapping behaves properly on narrow screens.',
                     date: '2026-12-10',
-                    status: 'Pending',
+                    status: 'Unresolved',
                     location: 'Jalan Sultan Azlan Shah near USM Penang gate',
                     time: '23:45:00',
-                    type: 'SOS',
+                    type: 'Illegal Racing',
                   ),
                   ProfileBlock(
                     text: 'Email',
@@ -138,15 +149,16 @@ void main() {
       ),
     );
 
-    expect(find.text('SOS'), findsWidgets);
-    expect(find.text('SOS0009'), findsOneWidget);
+    expect(find.text('UNRESOLVED'), findsOneWidget);
+    expect(find.text('ILL0009'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  test('reportPriorityRank orders Pending SOS before Pending and Solved', () {
-    expect(reportPriorityRank('Pending', 'SOS'), 0);
-    expect(reportPriorityRank('Pending', 'Accident'), 1);
-    expect(reportPriorityRank('Solved', 'SOS'), 2);
+  test('reportPriorityRank orders Pending, In Progress, Unresolved, Solved', () {
+    expect(reportPriorityRank('Pending'), 0);
+    expect(reportPriorityRank('In Progress'), 1);
+    expect(reportPriorityRank('Unresolved'), 2);
+    expect(reportPriorityRank('Solved'), 3);
   });
 
   testWidgets('AppTheme provides Light, Dark, and fallback status colors',
@@ -173,8 +185,28 @@ void main() {
         ),
       ),
     );
-    expect(fallbackColors.sos, const Color(0xFFDC2626));
+    expect(fallbackColors.unresolved, const Color(0xFFEA580C));
     expect(fallbackColors.solved, const Color(0xFF059669));
+  });
+
+  testWidgets('StatusPill renders IN PROGRESS and UNRESOLVED labels',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              StatusPill(status: 'In Progress'),
+              StatusPill(status: 'Unresolved'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.text('UNRESOLVED'), findsOneWidget);
   });
 
   testWidgets('XRempitBrandMark renders X and Rempit wordmark',
@@ -191,14 +223,51 @@ void main() {
     expect(find.text('XRempit'), findsOneWidget);
   });
 
-  test('matchesReportFilter handles All, SOS, Pending, and Solved filters', () {
-    expect(matchesReportFilter('All', 'Pending', 'SOS'), isTrue);
-    expect(matchesReportFilter('All', 'Solved', 'Accident'), isTrue);
-    expect(matchesReportFilter('SOS', 'Pending', 'SOS'), isTrue);
-    expect(matchesReportFilter('SOS', 'Solved', 'SOS'), isFalse);
-    expect(matchesReportFilter('Pending', 'Pending', 'Gathering'), isTrue);
-    expect(matchesReportFilter('Solved', 'Solved', 'Illegal Racing'), isTrue);
-    expect(matchesReportFilter('Solved', 'Pending', 'Illegal Racing'), isFalse);
+  test('24-hour expiry, AdminReportItem defaults, and filter helpers work', () {
+    final now = DateTime(2026, 12, 11, 12, 0);
+    expect(
+      isReportOlderThan24Hours(now.subtract(const Duration(hours: 23, minutes: 59)), now: now),
+      isFalse,
+    );
+    expect(
+      isReportOlderThan24Hours(now.subtract(const Duration(hours: 24)), now: now),
+      isTrue,
+    );
+
+    final item = AdminReportItem.fromMap('doc1', {
+      'ID': 'ILL0001',
+      'Type': 'Illegal Racing',
+      'Status': 'Pending',
+      'Username': 'Ali',
+      'Location': 'Gelugor',
+      'Details': 'Convoys near gate',
+    });
+
+    expect(item.hasServerTime, isFalse);
+    expect(item.aiViolations, isEmpty);
+    expect(item.imageURL, '');
+    expect(item.evidenceURL, '');
+    expect(matchesArchiveSearch(item, 'ill0001'), isTrue);
+    expect(matchesArchiveSearch(item, 'gelugor'), isTrue);
+    expect(matchesArchiveSearch(item, 'missing'), isFalse);
+
+    expect(matchesReportFilter('All', 'Pending', 'Illegal Racing'), isTrue);
+    expect(
+      matchesAdminFilter('All Active (<24h)', 'Pending', isOlderThan24h: true),
+      isFalse,
+    );
+    expect(
+      matchesAdminFilter('All Active', 'In Progress', isOlderThan24h: true),
+      isTrue,
+    );
+    expect(
+      matchesAdminFilter('>24h', 'Unresolved', isOlderThan24h: true),
+      isTrue,
+    );
+    expect(matchesReportFilter('Solved', 'Solved', 'Other'), isTrue);
+    expect(matchesReportFilter('In Progress', 'Pending', 'Other'), isFalse);
+    expect(matchesCategoryFilter('Illegal Racing', 'Illegal Racing'), isTrue);
+    expect(matchesCategoryFilter('Accident', 'Gathering'), isFalse);
   });
 
   testWidgets('LoginScreen ThemeToggleButton remains tappable on short 320x420 viewport',
@@ -272,6 +341,673 @@ void main() {
     expect(liveReportsText.maxLines, 1);
     expect(reportSightingText.maxLines, 1);
     expect(takePhotoText.maxLines, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('shouldDisplayPublicMapMarker shows Pending and In Progress (<24h) and hides others', () {
+    final now = DateTime(2026, 12, 11, 12, 0);
+    const point = GeoPoint(5.3542, 100.3008);
+
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Pending',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 2))),
+      }, now: now),
+      isTrue,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'In Progress',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 2))),
+      }, now: now),
+      isTrue,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Pending',
+        'GeoPoint': point,
+      }, now: now),
+      isTrue,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'In Progress',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 24))),
+      }, now: now),
+      isFalse,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Pending',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 24))),
+      }, now: now),
+      isFalse,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Unresolved',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 1))),
+      }, now: now),
+      isFalse,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Solved',
+        'GeoPoint': point,
+        'Time': Timestamp.fromDate(now.subtract(const Duration(hours: 1))),
+      }, now: now),
+      isFalse,
+    );
+    expect(
+      shouldDisplayPublicMapMarker({
+        'Status': 'Pending',
+        'Time': Timestamp.fromDate(now),
+      }, now: now),
+      isFalse,
+    );
+    expect(
+      XRempitStatusColors.lightDefaults.colorForStatus('In Progress'),
+      XRempitStatusColors.lightDefaults.inProgress,
+    );
+    expect(
+      XRempitStatusColors.darkDefaults.colorForStatus('In Progress'),
+      XRempitStatusColors.darkDefaults.inProgress,
+    );
+  });
+
+  test('adminAuditStatuses and buildAuditLogPayload produce expected schema', () {
+    expect(
+      adminAuditStatuses,
+      const ['Pending', 'In Progress', 'Solved', 'Unresolved'],
+    );
+
+    final payload = buildAuditLogPayload(
+      fromStatus: 'Pending',
+      toStatus: 'In Progress',
+      changedBy: 'admin-uid-1',
+      changedByName: 'HQ Officer',
+      note: '  Dispatched patrol unit  ',
+      timestamp: 'server-ts',
+    );
+
+    expect(payload, {
+      'fromStatus': 'Pending',
+      'toStatus': 'In Progress',
+      'changedBy': 'admin-uid-1',
+      'changedByName': 'HQ Officer',
+      'note': 'Dispatched patrol unit',
+      'evidenceURL': '',
+      'timestamp': 'server-ts',
+    });
+  });
+
+  testWidgets('AdminAuditControlsCard selects status, enters note, and saves at 320px',
+      (WidgetTester tester) async {
+    String? savedStatus;
+    String? savedNote;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: AdminAuditControlsCard(
+                currentStatus: 'Pending',
+                isSaving: false,
+                onSave: (status, note) async {
+                  savedStatus = status;
+                  savedNote = note;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('In Progress'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Patrol dispatched');
+    await tester.tap(find.text('Save Status & Log Audit'));
+    await tester.pump();
+
+    expect(savedStatus, 'In Progress');
+    expect(savedNote, 'Patrol dispatched');
+    expect(find.text('Patrol dispatched'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AdminAuditControlsCard preserves audit note when save fails',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: AdminAuditControlsCard(
+            currentStatus: 'Pending',
+            isSaving: false,
+            onSave: (status, note) async => false,
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'Keep this note on error');
+    await tester.tap(find.text('Save Status & Log Audit'));
+    await tester.pump();
+
+    expect(find.text('Keep this note on error'), findsOneWidget);
+  });
+
+  testWidgets('AdminArchiveTab searches, filters, and fits at 320px width',
+      (WidgetTester tester) async {
+    final now = DateTime.now();
+    final reports = [
+      AdminReportItem(
+        docId: 'd1',
+        reportId: 'ILL0001',
+        type: 'Illegal Racing',
+        description: 'Convoy near gate',
+        location: 'Gelugor Highway',
+        status: 'Pending',
+        timestamp: now.subtract(const Duration(hours: 2)),
+        hasServerTime: true,
+        username: 'Ali',
+        userId: 'uid-1',
+      ),
+      AdminReportItem(
+        docId: 'd2',
+        reportId: 'ACC0002',
+        type: 'Accident',
+        description: 'Minor collision',
+        location: 'Bayan Lepas',
+        status: 'Solved',
+        timestamp: now.subtract(const Duration(hours: 30)),
+        hasServerTime: true,
+        username: 'Bala',
+        userId: 'uid-2',
+      ),
+    ];
+
+    AdminReportItem? inspected;
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: AdminArchiveTab(
+            reports: reports,
+            onInspect: (item) => inspected = item,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('ACC0002'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Bayan');
+    await tester.pump();
+
+    expect(find.text('ILL0001'), findsNothing);
+    expect(find.text('ACC0002'), findsOneWidget);
+
+    await tester.tap(find.text('ACC0002'));
+    await tester.pump();
+    expect(inspected?.docId, 'd2');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('extractReportImageUrl and ReportImagePreview handle empty, invalid, and HTTP URLs',
+      (WidgetTester tester) async {
+    expect(extractReportImageUrl({'imageURL': ' https://a.test/1.jpg '}), 'https://a.test/1.jpg');
+    expect(extractReportImageUrl({'imageURL': '', 'ImageURL': 'https://a.test/2.jpg'}), 'https://a.test/2.jpg');
+    expect(extractReportImageUrl({'Details': 'No photo'}), '');
+
+    expect(ReportImagePreview.isValidHttpUrl('https://example.com/a.jpg'), isTrue);
+    expect(ReportImagePreview.isValidHttpUrl('test'), isFalse);
+    expect(ReportImagePreview.isValidHttpUrl(''), isFalse);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: AlertDialog(
+            content: SizedBox(
+              width: 320,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ReportImagePreview(url: 'invalid-url', height: 150),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Unable to load image preview.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('parseCommentEntries, buildCommentPayload, anonymous civilian labels, and grouping work', () {
+    final civilianPayload = buildCommentPayload(
+      '  Spotted near gate  ',
+      imageURL: ' https://example.com/pic.jpg ',
+      userId: 'u1',
+      username: 'Ali',
+      role: 'user',
+      timestamp: 'ts',
+    );
+    expect(civilianPayload, {
+      'imageURL': 'https://example.com/pic.jpg',
+      'text': 'Spotted near gate',
+      'timestamp': 'ts',
+      'userId': 'u1',
+      'role': 'user',
+      'username': 'Civilian',
+    });
+
+    final policePayload = buildCommentPayload(
+      'Unit dispatched',
+      userId: 'p1',
+      username: 'Sgt. Amir',
+      role: 'police',
+      timestamp: 'ts',
+    );
+    expect(policePayload['username'], 'Sgt. Amir');
+    expect(policePayload['role'], 'police');
+
+    final entries = parseCommentEntries([
+      {
+        'text': 'First from Ali',
+        'imageURL': 'https://example.com/1.jpg',
+        'userId': 'u1',
+        'username': 'Ali',
+        'role': 'user',
+      },
+      {
+        'text': 'Second from Ali',
+        'imageURL': '',
+        'userId': 'u1',
+        'username': 'Ali',
+        'role': 'user',
+      },
+      {
+        'text': 'Reply from Bala',
+        'ImageURL': 'https://example.com/2.jpg',
+        'userId': 'u2',
+        'username': 'Bala',
+        'role': 'user',
+      },
+      {
+        'text': 'Patrol on scene',
+        'imageURL': '',
+        'userId': 'p1',
+        'username': 'Sgt. Amir',
+        'role': 'police',
+      },
+      {
+        'text': 'Ali again',
+        'imageURL': '',
+        'userId': 'u1',
+        'username': 'Ali',
+        'role': 'user',
+      },
+    ]);
+
+    expect(entries.length, 5);
+    expect(entries[0].imageUrl, 'https://example.com/1.jpg');
+    expect(entries[2].imageUrl, 'https://example.com/2.jpg');
+    expect(isCurrentUserComment(entries[0], 'u1'), isTrue);
+    expect(isCurrentUserComment(entries[2], 'u1'), isFalse);
+
+    expect(resolveCommentDisplayName(entries[0], isMine: true), 'You');
+    expect(resolveCommentDisplayName(entries[2], isMine: false), 'Civilian');
+    expect(resolveCommentDisplayName(entries[3], isMine: false), 'Sgt. Amir');
+
+    expect(shouldShowCommentProfile(entries, 0), isTrue);
+    expect(shouldShowCommentProfile(entries, 1), isFalse);
+    expect(shouldShowCommentProfile(entries, 2), isTrue);
+    expect(shouldShowCommentProfile(entries, 3), isTrue);
+    expect(shouldShowCommentProfile(entries, 4), isTrue);
+  });
+
+  testWidgets('CommentMessageTile aligns current user right, anonymizes civilians, shows police username, and renders image preview at 320px',
+      (WidgetTester tester) async {
+    const currentUid = 'u1';
+    final entries = [
+      const CommentEntry(text: 'First from Ali', userId: 'u1', username: 'Ali', role: 'user'),
+      const CommentEntry(text: 'Second from Ali', userId: 'u1', username: 'Ali', role: 'user'),
+      const CommentEntry(
+        text: 'Reply from Bala',
+        imageUrl: 'invalid-photo-url',
+        userId: 'u2',
+        username: 'Bala',
+        role: 'user',
+      ),
+      const CommentEntry(
+        text: 'Roadblock active',
+        userId: 'p1',
+        username: 'Sgt. Amir',
+        role: 'police',
+      ),
+      const CommentEntry(text: 'Third from Ali', userId: 'u1', username: 'Ali', role: 'user'),
+    ];
+
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: entries.length,
+            itemBuilder: (context, index) => CommentMessageTile(
+              entry: entries[index],
+              isMine: isCurrentUserComment(entries[index], currentUid),
+              showProfile: shouldShowCommentProfile(entries, index),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 5 comments (u1, u1, u2, p1, u1) should render 4 avatars & keep civilian names hidden.
+    expect(find.byType(CircleAvatar), findsNWidgets(4));
+    expect(find.text('You'), findsNWidgets(2));
+    expect(find.text('Civilian'), findsOneWidget);
+    expect(find.text('Sgt. Amir'), findsOneWidget);
+    expect(find.text('Ali'), findsNothing);
+    expect(find.text('Bala'), findsNothing);
+    expect(find.text('Unable to load image preview.'), findsOneWidget);
+
+    // First avatar (current user u1) sits on the right side of its message text.
+    final firstAvatarCenter = tester.getCenter(find.byType(CircleAvatar).at(0));
+    final firstTextCenter = tester.getCenter(find.text('First from Ali'));
+    expect(firstAvatarCenter.dx, greaterThan(firstTextCenter.dx));
+
+    // Other civilian (u2) sits on the left side.
+    final civilianAvatarCenter = tester.getCenter(find.byType(CircleAvatar).at(1));
+    final civilianTextCenter = tester.getCenter(find.text('Reply from Bala'));
+    expect(civilianAvatarCenter.dx, lessThan(civilianTextCenter.dx));
+
+    // Police (p1) sits on the left side with police badge icon.
+    expect(find.byIcon(Icons.local_police_outlined), findsOneWidget);
+
+    // Returning u1 avatar sits on the right side again.
+    final thirdAvatarCenter = tester.getCenter(find.byType(CircleAvatar).at(3));
+    final thirdTextCenter = tester.getCenter(find.text('Third from Ali'));
+    expect(thirdAvatarCenter.dx, greaterThan(thirdTextCenter.dx));
+
+    expect(tester.takeException(), isNull);
+  });
+
+  test('parseDevUserPresets parses presets JSON and handles invalid JSON', () {
+    final presets = parseDevUserPresets('''
+      {
+        "presets": [
+          {
+            "id": "civilian_1",
+            "label": "Civilian 1",
+            "roleLabel": "Civilian",
+            "email": "civ1@test.com",
+            "password": "secret"
+          },
+          {
+            "id": "police",
+            "label": "Police Officer",
+            "roleLabel": "Police",
+            "email": "",
+            "password": ""
+          }
+        ]
+      }
+    ''');
+
+    expect(presets.length, 2);
+    expect(presets[0].hasCredentials, isTrue);
+    expect(presets[1].hasCredentials, isFalse);
+
+    final fallback = parseDevUserPresets('{not valid json');
+    expect(fallback.length, 4);
+    expect(fallback.map((e) => e.label), [
+      'Civilian 1',
+      'Civilian 2',
+      'Police Officer',
+      'Admin HQ',
+    ]);
+  });
+
+  testWidgets('DevUserSwitcherOverlay toggles visibility, opens dropdown on right, and triggers preset switch at 320px',
+      (WidgetTester tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    DevUserPreset? picked;
+    var signedOut = false;
+
+    const testPresets = [
+      DevUserPreset(
+        id: 'civilian_1',
+        label: 'Civilian 1',
+        roleLabel: 'Civilian',
+        email: 'civ1@test.com',
+        password: 'pass',
+      ),
+      DevUserPreset(
+        id: 'civilian_2',
+        label: 'Civilian 2',
+        roleLabel: 'Civilian',
+        email: 'civ2@test.com',
+        password: 'pass',
+      ),
+      DevUserPreset(
+        id: 'police',
+        label: 'Police Officer',
+        roleLabel: 'Police',
+        email: 'pol@test.com',
+        password: 'pass',
+      ),
+      DevUserPreset(
+        id: 'admin',
+        label: 'Admin HQ',
+        roleLabel: 'Admin',
+        email: 'admin@test.com',
+        password: 'pass',
+      ),
+    ];
+
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // Disabled state hides the dev switcher completely.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DevUserSwitcherOverlay(
+          enabled: false,
+          navigatorKey: navKey,
+          initialPresets: testPresets,
+          currentEmailOverride: 'civ1@test.com',
+          child: const Scaffold(body: Center(child: Text('Body'))),
+        ),
+      ),
+    );
+    expect(find.text('DEV'), findsNothing);
+    expect(find.text('Body'), findsOneWidget);
+
+    // Enabled state shows the right-aligned trigger pill and dropdown options.
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        theme: AppTheme.light(),
+        home: DevUserSwitcherOverlay(
+          enabled: true,
+          navigatorKey: navKey,
+          initialPresets: testPresets,
+          currentEmailOverride: 'civ1@test.com',
+          onSelectPreset: (preset) async => picked = preset,
+          onSignOut: () async => signedOut = true,
+          child: const Scaffold(body: Center(child: Text('Body'))),
+        ),
+      ),
+    );
+
+    expect(find.text('DEV'), findsOneWidget);
+    expect(find.text('Civilian 1'), findsOneWidget);
+    expect(
+      tester.getCenter(find.byIcon(Icons.keyboard_arrow_down_rounded)).dx,
+      greaterThan(260),
+    );
+
+    await tester.tap(find.text('DEV'));
+    await tester.pump();
+
+    expect(find.text('Quick Switch Account'), findsOneWidget);
+    expect(find.text('Civilian 2'), findsOneWidget);
+    expect(find.text('Police Officer'), findsOneWidget);
+    expect(find.text('Admin HQ'), findsOneWidget);
+
+    await tester.tap(find.text('Police Officer'));
+    await tester.pump();
+    expect(picked?.id, 'police');
+
+    // Re-open and test Sign Out option.
+    await tester.tap(find.text('DEV'));
+    await tester.pump();
+    await tester.tap(find.text('Sign Out'));
+    await tester.pump();
+    expect(signedOut, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('LiveReportsView filters Pending, In Progress, Solved, Unresolved and enforces 24h cutoff at 320px',
+      (WidgetTester tester) async {
+    final now = DateTime(2026, 12, 12, 12, 0);
+    final reports = [
+      AdminReportItem(
+        docId: 'r1',
+        reportId: 'ILL0001',
+        type: 'Illegal Racing',
+        description: 'Active pending case',
+        location: 'Jelutong',
+        status: 'Pending',
+        timestamp: now.subtract(const Duration(hours: 2)),
+        hasServerTime: true,
+      ),
+      AdminReportItem(
+        docId: 'r2',
+        reportId: 'GAT0002',
+        type: 'Gathering',
+        description: 'Police en route',
+        location: 'Gelugor',
+        status: 'In Progress',
+        timestamp: now.subtract(const Duration(hours: 4)),
+        hasServerTime: true,
+      ),
+      AdminReportItem(
+        docId: 'r3',
+        reportId: 'ACC0003',
+        type: 'Accident',
+        description: 'Cleared scene',
+        location: 'Bayan Baru',
+        status: 'Solved',
+        timestamp: now.subtract(const Duration(hours: 6)),
+        hasServerTime: true,
+      ),
+      AdminReportItem(
+        docId: 'r4',
+        reportId: 'OTH0004',
+        type: 'Other',
+        description: 'Dispersed before arrival',
+        location: 'Gurney',
+        status: 'Unresolved',
+        timestamp: now.subtract(const Duration(hours: 8)),
+        hasServerTime: true,
+      ),
+      AdminReportItem(
+        docId: 'r5',
+        reportId: 'ILL0099',
+        type: 'Illegal Racing',
+        description: 'Older than 24h hidden case',
+        location: 'Old Spot',
+        status: 'Pending',
+        timestamp: now.subtract(const Duration(hours: 25)),
+        hasServerTime: true,
+      ),
+    ];
+
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: LiveReportsView(
+            reports: reports,
+            nowOverride: now,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Showing cases within the last 24h only'), findsOneWidget);
+    expect(find.text('All (4)'), findsOneWidget);
+    expect(find.text('Pending (1)'), findsOneWidget);
+    expect(find.text('In Progress (1)'), findsOneWidget);
+    expect(find.text('Solved (1)'), findsOneWidget);
+    expect(find.text('Unresolved (1)'), findsOneWidget);
+
+    // 25h-old case is excluded from Live Reports.
+    expect(find.text('ILL0099'), findsNothing);
+    expect(find.text('ILL0001'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('In Progress (1)'));
+    await tester.tap(find.text('In Progress (1)'));
+    await tester.pump();
+    expect(find.text('GAT0002'), findsOneWidget);
+    expect(find.text('ILL0001'), findsNothing);
+
+    await tester.ensureVisible(find.text('Solved (1)'));
+    await tester.tap(find.text('Solved (1)'));
+    await tester.pump();
+    expect(find.text('ACC0003'), findsOneWidget);
+    expect(find.text('GAT0002'), findsNothing);
+
+    await tester.ensureVisible(find.text('Unresolved (1)'));
+    await tester.tap(find.text('Unresolved (1)'));
+    await tester.pump();
+    expect(find.text('OTH0004'), findsOneWidget);
+    expect(find.text('ACC0003'), findsNothing);
+
+    await tester.ensureVisible(find.text('Pending (1)'));
+    await tester.tap(find.text('Pending (1)'));
+    await tester.pump();
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('OTH0004'), findsNothing);
+
     expect(tester.takeException(), isNull);
   });
 }

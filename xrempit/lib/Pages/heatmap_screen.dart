@@ -4,9 +4,25 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
+import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
+
+bool shouldDisplayPublicMapMarker(
+  Map<String, dynamic> data, {
+  DateTime? now,
+}) {
+  final status = data['Status']?.toString() ?? '';
+  if (!isPublicMapVisibleStatus(status)) return false;
+  if (data['GeoPoint'] is! GeoPoint) return false;
+  final rawTime = data['Time'];
+  if (rawTime is Timestamp) {
+    return !isReportOlderThan24Hours(rawTime.toDate(), now: now);
+  }
+  return true;
+}
 
 class HeatmapScreen extends StatefulWidget {
   const HeatmapScreen({super.key});
@@ -26,7 +42,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       body: StreamBuilder<QuerySnapshot>(
         stream: firestoreDb
             .collection('reports')
-            .where('Status', isEqualTo: 'Pending')
+            .where('Status', whereIn: const ['Pending', 'In Progress'])
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -52,10 +68,9 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 markers: reports
                     .map((doc) {
                       final data = doc.data() as Map<String, dynamic>? ?? {};
-                      if (data['Status'] != 'Pending') return null;
+                      if (!shouldDisplayPublicMapMarker(data)) return null;
 
-                      final geoPoint = data['GeoPoint'] as GeoPoint?;
-                      if (geoPoint == null) return null;
+                      final geoPoint = data['GeoPoint'] as GeoPoint;
 
                       final point = LatLng(
                         geoPoint.latitude,
@@ -65,6 +80,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       final time = data['Time'] as Timestamp?;
                       final type = data['Type']?.toString() ?? 'Report';
                       final status = data['Status']?.toString() ?? 'Pending';
+                      final imageUrl = extractReportImageUrl(data);
                       final pinColor = statusColors.colorForStatus(
                         status,
                         type: type,
@@ -92,20 +108,33 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                                     StatusPill(status: status, type: type),
                                   ],
                                 ),
-                                content: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Details: ${data['Details']?.toString().trim().isNotEmpty == true ? data['Details'] : 'No description provided'}',
+                                content: SizedBox(
+                                  width: 320,
+                                  child: SingleChildScrollView(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (imageUrl.isNotEmpty) ...[
+                                          ReportImagePreview(
+                                            url: imageUrl,
+                                            height: 160,
+                                          ),
+                                          const SizedBox(height: 12),
+                                        ],
+                                        Text(
+                                          'Details: ${data['Details']?.toString().trim().isNotEmpty == true ? data['Details'] : 'No description provided'}',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Location: ${data['Location']?.toString().trim().isNotEmpty == true ? data['Location'] : 'GPS pin recorded'}',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text('Reported: $formattedTime'),
+                                      ],
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Location: ${data['Location']?.toString().trim().isNotEmpty == true ? data['Location'] : 'GPS pin recorded'}',
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text('Reported: $formattedTime'),
-                                  ],
+                                  ),
                                 ),
                                 actions: [
                                   TextButton(
@@ -146,10 +175,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                                       ),
                                     ],
                                   ),
-                                  child: Icon(
-                                    type.toUpperCase() == 'SOS'
-                                        ? Icons.priority_high
-                                        : Icons.two_wheeler,
+                                  child: const Icon(
+                                    Icons.two_wheeler,
                                     size: 13,
                                     color: Colors.white,
                                   ),

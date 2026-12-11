@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
+import '../Components/comment_message_tile.dart';
 import '../Services/comment_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -8,11 +10,13 @@ import '../Theme/app_theme.dart';
 class CommentScreen extends StatefulWidget {
   final String reportId;
   final String title;
+  final String? currentUserIdOverride;
 
   const CommentScreen({
     super.key,
     required this.reportId,
     required this.title,
+    this.currentUserIdOverride,
   });
 
   @override
@@ -45,10 +49,22 @@ class _CommentScreenState extends State<CommentScreen> {
     }
   }
 
+  String? _resolveCurrentUserId() {
+    if (widget.currentUserIdOverride != null) {
+      return widget.currentUserIdOverride;
+    }
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
+    final currentUserId = _resolveCurrentUserId();
 
     return Scaffold(
       appBar: AppBar(
@@ -105,15 +121,7 @@ class _CommentScreenState extends State<CommentScreen> {
                         snapshot.data!.data() as Map<String, dynamic>? ?? {};
                     final rawComments =
                         data['Comments'] as List<dynamic>? ?? [];
-                    final comments = rawComments
-                        .map((item) {
-                          if (item is Map) {
-                            return item['text']?.toString() ?? '';
-                          }
-                          return item?.toString() ?? '';
-                        })
-                        .where((text) => text.isNotEmpty)
-                        .toList();
+                    final comments = parseCommentEntries(rawComments);
 
                     if (comments.isEmpty) {
                       return Center(
@@ -128,25 +136,12 @@ class _CommentScreenState extends State<CommentScreen> {
                       padding: const EdgeInsets.all(14),
                       itemCount: comments.length,
                       itemBuilder: (context, index) {
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: theme.colorScheme.secondary
-                                  .withValues(alpha: 0.14),
-                              child: Icon(
-                                Icons.person_outline,
-                                color: theme.colorScheme.secondary,
-                              ),
-                            ),
-                            title: Text(
-                              comments[index],
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
+                        final entry = comments[index];
+                        return CommentMessageTile(
+                          entry: entry,
+                          isMine: isCurrentUserComment(entry, currentUserId),
+                          showProfile:
+                              shouldShowCommentProfile(comments, index),
                         );
                       },
                     );

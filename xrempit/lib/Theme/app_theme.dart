@@ -30,9 +30,9 @@ class ThemeToggleButton extends StatelessWidget {
 
 @immutable
 class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
-  final Color sos;
   final Color pending;
   final Color inProgress;
+  final Color unresolved;
   final Color solved;
   final Color radarAccent;
   final Color mutedText;
@@ -41,9 +41,9 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
   final Color chromeNavy;
 
   const XRempitStatusColors({
-    required this.sos,
     required this.pending,
     required this.inProgress,
+    required this.unresolved,
     required this.solved,
     required this.radarAccent,
     required this.mutedText,
@@ -53,9 +53,9 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
   });
 
   static const XRempitStatusColors lightDefaults = XRempitStatusColors(
-    sos: Color(0xFFDC2626),
     pending: Color(0xFFD97706),
     inProgress: Color(0xFF2563EB),
+    unresolved: Color(0xFFEA580C),
     solved: Color(0xFF059669),
     radarAccent: Color(0xFF2563EB),
     mutedText: Color(0xFF64748B),
@@ -65,9 +65,9 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
   );
 
   static const XRempitStatusColors darkDefaults = XRempitStatusColors(
-    sos: Color(0xFFEF4444),
     pending: Color(0xFFF59E0B),
     inProgress: Color(0xFF3B82F6),
+    unresolved: Color(0xFFFB923C),
     solved: Color(0xFF10B981),
     radarAccent: Color(0xFF3B82F6),
     mutedText: Color(0xFF94A3B8),
@@ -86,24 +86,23 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
 
   Color colorForStatus(String status, {String type = ''}) {
     final normalizedStatus = status.trim().toLowerCase();
-    final normalizedType = type.trim().toUpperCase();
     if (normalizedStatus == 'solved' || normalizedStatus == 'resolved') {
       return solved;
     }
     if (normalizedStatus == 'in progress') {
       return inProgress;
     }
-    if (normalizedStatus == 'pending' && normalizedType == 'SOS') {
-      return sos;
+    if (normalizedStatus == 'unresolved') {
+      return unresolved;
     }
     return pending;
   }
 
   @override
   XRempitStatusColors copyWith({
-    Color? sos,
     Color? pending,
     Color? inProgress,
+    Color? unresolved,
     Color? solved,
     Color? radarAccent,
     Color? mutedText,
@@ -112,9 +111,9 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
     Color? chromeNavy,
   }) {
     return XRempitStatusColors(
-      sos: sos ?? this.sos,
       pending: pending ?? this.pending,
       inProgress: inProgress ?? this.inProgress,
+      unresolved: unresolved ?? this.unresolved,
       solved: solved ?? this.solved,
       radarAccent: radarAccent ?? this.radarAccent,
       mutedText: mutedText ?? this.mutedText,
@@ -131,9 +130,9 @@ class XRempitStatusColors extends ThemeExtension<XRempitStatusColors> {
   ) {
     if (other is! XRempitStatusColors) return this;
     return XRempitStatusColors(
-      sos: Color.lerp(sos, other.sos, t)!,
       pending: Color.lerp(pending, other.pending, t)!,
       inProgress: Color.lerp(inProgress, other.inProgress, t)!,
+      unresolved: Color.lerp(unresolved, other.unresolved, t)!,
       solved: Color.lerp(solved, other.solved, t)!,
       radarAccent: Color.lerp(radarAccent, other.radarAccent, t)!,
       mutedText: Color.lerp(mutedText, other.mutedText, t)!,

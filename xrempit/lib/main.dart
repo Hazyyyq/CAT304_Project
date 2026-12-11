@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
+import 'Components/dev_user_switcher.dart';
 import 'Components/xrempit_logo.dart';
 import 'Routes/app_routes.dart';
 import 'Services/auth_service.dart';
@@ -15,6 +16,13 @@ import 'Pages/user_profiles_screen.dart';
 import 'Pages/report_screen.dart';
 import 'Pages/report_list_screen.dart';
 import 'Pages/heatmap_screen.dart';
+
+/// Set to `false` to disable the development user switcher menu everywhere.
+const bool kEnableDevUserSwitcher = true;
+
+final GlobalKey<NavigatorState> xrempitNavigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> xrempitMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,12 +48,22 @@ class XRempitApp extends StatelessWidget {
       builder: (context, mode, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
+          navigatorKey: xrempitNavigatorKey,
+          scaffoldMessengerKey: xrempitMessengerKey,
           title: 'XRempit',
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: mode,
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
+          builder: kEnableDevUserSwitcher
+              ? (context, child) => DevUserSwitcherOverlay(
+                    enabled: kEnableDevUserSwitcher,
+                    navigatorKey: xrempitNavigatorKey,
+                    messengerKey: xrempitMessengerKey,
+                    child: child ?? const SizedBox.shrink(),
+                  )
+              : null,
         );
       },
     );

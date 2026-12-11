@@ -1,0 +1,1 @@
+# Keeps assets/dev/ present in Git while dev_users.local.json stays excluded locally.
