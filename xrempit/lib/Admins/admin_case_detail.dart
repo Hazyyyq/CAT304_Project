@@ -1,0 +1,897 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../Components/status_pill.dart';
+import '../Services/admin_audit_service.dart';
+import '../Services/fetch_report_service.dart';
+import '../Services/firestore_service.dart';
+import '../Theme/app_theme.dart';
+
+class CaseDetailScreen extends StatefulWidget {
+  final String reportDocId;
+  final AdminReportItem? initialReport;
+
+  const CaseDetailScreen({
+    super.key,
+    required this.reportDocId,
+    this.initialReport,
+  });
+
+  @override
+  State<CaseDetailScreen> createState() => _CaseDetailScreenState();
+}
+
+class _CaseDetailScreenState extends State<CaseDetailScreen> {
+  bool _isSavingAudit = false;
+
+  Future<void> _openMap(GeoPoint point) async {
+    final url =
+        'https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}';
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final uri = Uri.parse(url);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not open map.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Error opening map: $e')),
+        );
+      }
+    }
+  }
+
+  Future<bool> _handleAuditSave(
+    AdminReportItem report,
+    String toStatus,
+    String note,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isSavingAudit = true);
+    try {
+      await auditReportStatusUpdate(
+        docId: report.docId,
+        fromStatus: report.status,
+        toStatus: toStatus,
+        note: note,
+      );
+      if (!mounted) return true;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Status updated to $toStatus and logged.')),
+      );
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+      final isPermissionError = e.toString().contains('permission-denied');
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            isPermissionError
+                ? 'Permission denied: publish the audit_logs rule in Firebase Console.'
+                : 'Failed to update status: $e',
+          ),
+        ),
+      );
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingAudit = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.initialReport != null
+              ? 'Case ${widget.initialReport!.reportId}'
+              : 'Case Details',
+        ),
+        actions: const [
+          ThemeToggleButton(color: Color(0xFFF8FAFC)),
+        ],
+      ),
+      body: StreamBuilder<DocumentSnapshot>(
+        stream: firestoreDb
+            .collection('reports')
+            .doc(widget.reportDocId)
+            .snapshots(),
+        builder: (context, snapshot) {
+          AdminReportItem? report = widget.initialReport;
+          if (snapshot.hasData && snapshot.data!.exists) {
+            report = AdminReportItem.fromFirestore(snapshot.data!);
+          }
+
+          if (report == null) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return const Center(child: Text('Report record not found.'));
+          }
+
+          final currentReport = report;
+          final expired24h = currentReport.isOlderThan24h();
+          final visibleOnPublicMap =
+              currentReport.status == 'Pending' && !expired24h;
+          final formattedTime = DateFormat('dd MMM yyyy · HH:mm:ss')
+              .format(currentReport.timestamp);
+
+          return Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SectionCard(
+                      title: 'Case & Reporter Details',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: statusColors.inputFill,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  currentReport.reportId,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                currentReport.type,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              StatusPill(
+                                status: currentReport.status,
+                                type: currentReport.type,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (visibleOnPublicMap
+                                      ? statusColors.solved
+                                      : statusColors.mutedText)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  visibleOnPublicMap
+                                      ? Icons.public
+                                      : Icons.visibility_off_outlined,
+                                  size: 16,
+                                  color: visibleOnPublicMap
+                                      ? statusColors.solved
+                                      : statusColors.mutedText,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    visibleOnPublicMap
+                                        ? 'Active on public map (< 24h)'
+                                        : expired24h
+                                            ? 'Hidden from public map (> 24h expired — retained for HQ)'
+                                            : 'Hidden from public map (status: ${currentReport.status})',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: visibleOnPublicMap
+                                          ? statusColors.solved
+                                          : statusColors.mutedText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _MetaRow(
+                            label: 'Description',
+                            value: currentReport.description.trim().isEmpty
+                                ? 'No description provided'
+                                : currentReport.description,
+                          ),
+                          _MetaRow(
+                            label: 'Reporter',
+                            value: currentReport.userId.isEmpty
+                                ? currentReport.username
+                                : '${currentReport.username} (${currentReport.userId})',
+                          ),
+                          _MetaRow(
+                            label: 'Submitted',
+                            value: formattedTime,
+                          ),
+                          _MetaRow(
+                            label: 'Location',
+                            value: currentReport.location.trim().isEmpty
+                                ? 'Not specified'
+                                : currentReport.location,
+                          ),
+                          if (currentReport.geoPoint != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _openMap(currentReport.geoPoint!),
+                              icon: Icon(
+                                Icons.map_outlined,
+                                color: theme.colorScheme.secondary,
+                              ),
+                              label: Text(
+                                'Open Google Maps (${currentReport.geoPoint!.latitude.toStringAsFixed(5)}, ${currentReport.geoPoint!.longitude.toStringAsFixed(5)})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _SectionCard(
+                      title: 'Incident Photo & AI Violation Tags',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (currentReport.imageURL.isNotEmpty)
+                            _NetworkImagePreview(url: currentReport.imageURL)
+                          else
+                            _EmptyNoteRow(
+                              icon: Icons.image_not_supported_outlined,
+                              text: 'No incident photo uploaded yet.',
+                              color: statusColors.mutedText,
+                            ),
+                          const SizedBox(height: 12),
+                          if (currentReport.aiViolations.isNotEmpty)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: currentReport.aiViolations
+                                  .map(
+                                    (tag) => Chip(
+                                      label: Text(tag),
+                                      avatar: const Icon(
+                                        Icons.verified_outlined,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            )
+                          else
+                            _EmptyNoteRow(
+                              icon: Icons.document_scanner_outlined,
+                              text: 'No AI violation tags recorded.',
+                              color: statusColors.mutedText,
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _SectionCard(
+                      title: 'Officer Action & Roadblock Evidence',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (currentReport.assignedOfficer.isEmpty &&
+                              currentReport.officerNote.isEmpty &&
+                              currentReport.evidenceURL.isEmpty)
+                            _EmptyNoteRow(
+                              icon: Icons.local_police_outlined,
+                              text: 'No officer field report submitted yet.',
+                              color: statusColors.mutedText,
+                            )
+                          else ...[
+                            if (currentReport.assignedOfficer.isNotEmpty)
+                              _MetaRow(
+                                label: 'Officer',
+                                value: currentReport.assignedOfficer,
+                              ),
+                            if (currentReport.officerNote.isNotEmpty)
+                              _MetaRow(
+                                label: 'Action Note',
+                                value: currentReport.officerNote,
+                              ),
+                            if (currentReport.evidenceURL.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              _NetworkImagePreview(
+                                url: currentReport.evidenceURL,
+                              ),
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    AdminAuditControlsCard(
+                      currentStatus: currentReport.status,
+                      isSaving: _isSavingAudit,
+                      onSave: (status, note) =>
+                          _handleAuditSave(currentReport, status, note),
+                    ),
+                    const SizedBox(height: 14),
+                    _SectionCard(
+                      title: 'Status Audit Timeline',
+                      child: StreamBuilder<QuerySnapshot>(
+                        stream: firestoreDb
+                            .collection('reports')
+                            .doc(currentReport.docId)
+                            .collection('audit_logs')
+                            .orderBy('timestamp', descending: true)
+                            .snapshots(),
+                        builder: (context, auditSnapshot) {
+                          if (auditSnapshot.hasError) {
+                            final isPermissionError = auditSnapshot.error
+                                .toString()
+                                .contains('permission-denied');
+                            return _EmptyNoteRow(
+                              icon: Icons.lock_outline,
+                              text: isPermissionError
+                                  ? 'Audit history requires the audit_logs Firestore rule in Firebase Console.'
+                                  : 'Error loading audit logs: ${auditSnapshot.error}',
+                              color: statusColors.mutedText,
+                            );
+                          }
+                          if (auditSnapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+
+                          final logs = auditSnapshot.data?.docs ?? [];
+                          if (logs.isEmpty) {
+                            return _EmptyNoteRow(
+                              icon: Icons.history,
+                              text: 'No status audit changes recorded yet.',
+                              color: statusColors.mutedText,
+                            );
+                          }
+
+                          return Column(
+                            children: logs.map((doc) {
+                              final data =
+                                  doc.data() as Map<String, dynamic>? ?? {};
+                              final fromStatus =
+                                  data['fromStatus']?.toString() ?? 'Unknown';
+                              final toStatus =
+                                  data['toStatus']?.toString() ?? 'Unknown';
+                              final actor =
+                                  data['changedByName']?.toString() ?? 'Admin';
+                              final note = data['note']?.toString() ?? '';
+                              final rawTs = data['timestamp'];
+                              final tsText = rawTs is Timestamp
+                                  ? DateFormat('dd MMM yyyy · HH:mm')
+                                      .format(rawTs.toDate())
+                                  : 'Pending timestamp';
+
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.swap_horiz,
+                                      size: 18,
+                                      color: theme.colorScheme.secondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '$fromStatus → $toStatus',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            '$actor · $tsText',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: statusColors.mutedText,
+                                            ),
+                                          ),
+                                          if (note.trim().isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              note,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _SectionCard(
+                      title: 'Public Comments (${currentReport.reportId})',
+                      child: StreamBuilder<DocumentSnapshot>(
+                        stream: firestoreDb
+                            .collection('comments_reports')
+                            .doc(currentReport.reportId)
+                            .snapshots(),
+                        builder: (context, commentSnapshot) {
+                          if (!commentSnapshot.hasData ||
+                              !commentSnapshot.data!.exists) {
+                            return _EmptyNoteRow(
+                              icon: Icons.forum_outlined,
+                              text: 'No comments yet.',
+                              color: statusColors.mutedText,
+                            );
+                          }
+
+                          final commentData = commentSnapshot.data!.data()
+                              as Map<String, dynamic>?;
+                          final rawComments =
+                              commentData?['Comments'] as List<dynamic>? ?? [];
+                          final comments = rawComments
+                              .map((item) {
+                                if (item is Map) {
+                                  return item['text']?.toString() ?? '';
+                                }
+                                return item?.toString() ?? '';
+                              })
+                              .where((t) => t.isNotEmpty)
+                              .toList();
+
+                          if (comments.isEmpty) {
+                            return _EmptyNoteRow(
+                              icon: Icons.forum_outlined,
+                              text: 'No comments yet.',
+                              color: statusColors.mutedText,
+                            );
+                          }
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: comments
+                                .map(
+                                  (c) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text('• $c'),
+                                  ),
+                                )
+                                .toList(),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class AdminAuditControlsCard extends StatefulWidget {
+  final String currentStatus;
+  final bool isSaving;
+  final Future<bool> Function(String selectedStatus, String note) onSave;
+
+  const AdminAuditControlsCard({
+    super.key,
+    required this.currentStatus,
+    required this.isSaving,
+    required this.onSave,
+  });
+
+  @override
+  State<AdminAuditControlsCard> createState() => _AdminAuditControlsCardState();
+}
+
+class _AdminAuditControlsCardState extends State<AdminAuditControlsCard> {
+  late String _selectedStatus;
+  final TextEditingController _noteCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedStatus = adminAuditStatuses.contains(widget.currentStatus)
+        ? widget.currentStatus
+        : 'Pending';
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminAuditControlsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentStatus != widget.currentStatus &&
+        adminAuditStatuses.contains(widget.currentStatus)) {
+      _selectedStatus = widget.currentStatus;
+    }
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+
+    return _SectionCard(
+      title: 'Admin Status Audit',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: adminAuditStatuses.map((status) {
+              final selected = _selectedStatus == status;
+              final badgeColor = statusColors.colorForStatus(status);
+              return ChoiceChip(
+                label: Text(status),
+                selected: selected,
+                selectedColor: badgeColor.withValues(alpha: 0.16),
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: selected
+                      ? badgeColor
+                      : Theme.of(context).colorScheme.onSurface,
+                ),
+                side: BorderSide(
+                  color: selected ? badgeColor : statusColors.cardBorder,
+                ),
+                onSelected: widget.isSaving
+                    ? null
+                    : (isSelected) {
+                        if (isSelected) {
+                          setState(() => _selectedStatus = status);
+                        }
+                      },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _noteCtrl,
+            enabled: !widget.isSaving,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              hintText: 'Add audit note or remarks (Optional)',
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: widget.isSaving
+                  ? null
+                  : () async {
+                      final note = _noteCtrl.text.trim();
+                      final saved = await widget.onSave(_selectedStatus, note);
+                      if (saved && mounted) {
+                        _noteCtrl.clear();
+                      }
+                    },
+              icon: widget.isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.verified_user_outlined, size: 18),
+              label: const Text('Save Status & Log Audit'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> showAuditStatusDialog(
+  BuildContext context,
+  AdminReportItem report,
+) async {
+  String selectedStatus = adminAuditStatuses.contains(report.status)
+      ? report.status
+      : 'Pending';
+  final noteCtrl = TextEditingController();
+  bool saving = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          final statusColors = XRempitStatusColors.of(context);
+          return AlertDialog(
+            title: Text('Audit Status (${report.reportId})'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: adminAuditStatuses.map((status) {
+                      final isSelected = selectedStatus == status;
+                      final color = statusColors.colorForStatus(status);
+                      return ChoiceChip(
+                        label: Text(status),
+                        selected: isSelected,
+                        selectedColor: color.withValues(alpha: 0.16),
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? color
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
+                        side: BorderSide(
+                          color: isSelected ? color : statusColors.cardBorder,
+                        ),
+                        onSelected: saving
+                            ? null
+                            : (_) => setDialogState(() => selectedStatus = status),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    enabled: !saving,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      hintText: 'Audit note (Optional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final navigator = Navigator.of(dialogContext);
+                        setDialogState(() => saving = true);
+                        try {
+                          await auditReportStatusUpdate(
+                            docId: report.docId,
+                            fromStatus: report.status,
+                            toStatus: selectedStatus,
+                            note: noteCtrl.text.trim(),
+                          );
+                          if (!dialogContext.mounted) return;
+                          navigator.pop();
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Status updated to $selectedStatus.',
+                              ),
+                            ),
+                          );
+                        } catch (e) {
+                          if (dialogContext.mounted) {
+                            setDialogState(() => saving = false);
+                          }
+                          final isPermissionError =
+                              e.toString().contains('permission-denied');
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isPermissionError
+                                    ? 'Permission denied: publish the audit_logs rule in Firebase Console.'
+                                    : 'Failed to update status: $e',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Save'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  ).whenComplete(noteCtrl.dispose);
+}
+
+class _SectionCard extends StatelessWidget {
+  final String title;
+  final Widget child;
+
+  const _SectionCard({
+    required this.title,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MetaRow({
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: statusColors.mutedText,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyNoteRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  const _EmptyNoteRow({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 13.5, color: color),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NetworkImagePreview extends StatelessWidget {
+  final String url;
+
+  const _NetworkImagePreview({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.network(
+        url,
+        height: 220,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          height: 100,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: statusColors.inputFill,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Center(
+            child: Text(
+              'Unable to load image preview.',
+              style: TextStyle(color: statusColors.mutedText),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
