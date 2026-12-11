@@ -9,6 +9,9 @@ class UserProfileDetails {
   final String email;
   final String role;
   final String timeCreated;
+  final String badgeNumber;
+  final String station;
+  final bool isVerifiedOfficer;
 
   UserProfileDetails({
     required this.username,
@@ -17,6 +20,9 @@ class UserProfileDetails {
     required this.email,
     this.role = 'user',
     required this.timeCreated,
+    this.badgeNumber = '',
+    this.station = '',
+    this.isVerifiedOfficer = false,
   });
 
   factory UserProfileDetails.fromMap(Map<String, dynamic> data) {
@@ -32,6 +38,9 @@ class UserProfileDetails {
       email: data['email']?.toString() ?? '',
       role: data['role']?.toString() ?? 'user',
       timeCreated: formattedDate,
+      badgeNumber: data['badgeNumber']?.toString() ?? '',
+      station: data['station']?.toString() ?? '',
+      isVerifiedOfficer: data['isVerifiedOfficer'] == true,
     );
   }
 }

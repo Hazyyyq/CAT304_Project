@@ -17,6 +17,9 @@ class AppRoutes {
   static const String comment = '/comment';
   static const String profile = '/profile';
 
+  // Police Screens
+  static const String policeHome = '/police-home';
+
   // Admin Screens
   static const String adminHome = '/admin-home';
 }

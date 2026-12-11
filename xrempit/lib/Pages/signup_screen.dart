@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../Components/button_mng.dart';
 import '../Components/text_file_mng.dart';
 import '../Components/xrempit_logo.dart';
+import '../Models/user_role.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
 
@@ -21,8 +22,12 @@ class _SignupScreenState extends State<SignupScreen> {
   final TextEditingController emailCtrl = TextEditingController();
   final TextEditingController passCtrl = TextEditingController();
   final TextEditingController confirmPassCtrl = TextEditingController();
+  final TextEditingController badgeCtrl = TextEditingController();
+  final TextEditingController stationCtrl = TextEditingController();
+  final TextEditingController officerCodeCtrl = TextEditingController();
 
   bool isLoading = false;
+  bool isPoliceSignup = false;
 
   @override
   void dispose() {
@@ -30,10 +35,30 @@ class _SignupScreenState extends State<SignupScreen> {
     emailCtrl.dispose();
     passCtrl.dispose();
     confirmPassCtrl.dispose();
+    badgeCtrl.dispose();
+    stationCtrl.dispose();
+    officerCodeCtrl.dispose();
     super.dispose();
   }
 
   Future<void> regUser() async {
+    final String email = emailCtrl.text.trim();
+    final String password = passCtrl.text.trim();
+    final Map<String, dynamic> profilePayload;
+    try {
+      profilePayload = buildSignupUserPayload(
+        name: nameCtrl.text,
+        email: email,
+        isPoliceSignup: isPoliceSignup,
+        badgeNumber: badgeCtrl.text,
+        station: stationCtrl.text,
+        verificationCode: officerCodeCtrl.text,
+      );
+    } on ArgumentError catch (e) {
+      _showErrorDialog(e.message?.toString() ?? 'Invalid officer details.');
+      return;
+    }
+
     setState(() => isLoading = true);
 
     try {
@@ -43,16 +68,14 @@ class _SignupScreenState extends State<SignupScreen> {
 
       final UserCredential userCredential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: emailCtrl.text.trim(),
-        password: passCtrl.text.trim(),
+        email: email,
+        password: password,
       );
 
       final String uid = userCredential.user!.uid;
 
       await firestoreDb.collection('users').doc(uid).set({
-        'name': nameCtrl.text.trim(),
-        'email': emailCtrl.text.trim(),
-        'role': 'user',
+        ...profilePayload,
         'createdAt': FieldValue.serverTimestamp(),
       });
 
@@ -166,6 +189,40 @@ class _SignupScreenState extends State<SignupScreen> {
                       hintText: 'Confirm Password',
                       prefixIcon: Icons.lock_reset_outlined,
                     ),
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Register as Police Officer'),
+                      value: isPoliceSignup,
+                      onChanged: isLoading
+                          ? null
+                          : (value) {
+                              setState(() => isPoliceSignup = value);
+                            },
+                    ),
+                    if (isPoliceSignup) ...[
+                      const SizedBox(height: 8),
+                      TextFieldMng(
+                        controller: badgeCtrl,
+                        obscureText: false,
+                        hintText: 'Badge Number',
+                        prefixIcon: Icons.badge_outlined,
+                      ),
+                      const SizedBox(height: 14),
+                      TextFieldMng(
+                        controller: stationCtrl,
+                        obscureText: false,
+                        hintText: 'Police Station / Unit',
+                        prefixIcon: Icons.local_police_outlined,
+                      ),
+                      const SizedBox(height: 14),
+                      TextFieldMng(
+                        controller: officerCodeCtrl,
+                        obscureText: true,
+                        hintText: 'Officer Verification Code',
+                        prefixIcon: Icons.verified_user_outlined,
+                      ),
+                    ],
                     const SizedBox(height: 22),
                     ButtonMng(
                       onTap: regUser,
