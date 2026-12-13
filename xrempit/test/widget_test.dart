@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:xrempit/Admins/admin_archive_tab.dart';
 import 'package:xrempit/Admins/admin_case_detail.dart';
@@ -18,6 +23,7 @@ import 'package:xrempit/Pages/login_screen.dart';
 import 'package:xrempit/Pages/report_list_screen.dart';
 import 'package:xrempit/Pages/report_screen.dart';
 import 'package:xrempit/Services/admin_audit_service.dart';
+import 'package:xrempit/Services/ai_detection_service.dart';
 import 'package:xrempit/Services/comment_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
@@ -1009,5 +1015,125 @@ void main() {
     expect(find.text('OTH0004'), findsNothing);
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ReportImagePreview decodes and renders base64 data image URIs',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    expect(ReportImagePreview.tryDecodeDataImage(samplePngDataUri), isNotNull);
+    expect(ReportImagePreview.tryDecodeDataImage('not-a-data-uri'), isNull);
+    expect(ReportImagePreview.tryDecodeDataImage('data:image/png;base64,'), isNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: samplePngDataUri, height: 150),
+        ),
+      ),
+    );
+
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Unable to load image preview.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ReportImagePreview uses BoxFit.contain by default and opens zoomable viewer on tap',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: samplePngDataUri),
+        ),
+      ),
+    );
+
+    final previewImage = tester.widget<Image>(find.byType(Image));
+    expect(previewImage.fit, BoxFit.contain);
+    expect(find.text('Tap to zoom'), findsOneWidget);
+
+    await tester.tap(find.text('Tap to zoom'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(find.byTooltip('Close'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('mapDetectionsToViolations maps direct and missing-equipment rules', () {
+    expect(
+      mapDetectionsToViolations([
+        'motorcycle',
+        'rider',
+        'without-helmet',
+        'wheelie',
+        'superman-stunt',
+        'gathering',
+      ]),
+      [
+        'No Helmet',
+        'Wheelie',
+        'Superman Stunt',
+        'Illegal Gathering',
+        'No Side Mirror',
+        'No License Plate',
+      ],
+    );
+
+    expect(
+      mapDetectionsToViolations([
+        'motorcycle',
+        'rider',
+        'with-helmet',
+        'side-mirror',
+        'license-plate',
+      ]),
+      isEmpty,
+    );
+  });
+
+  test('AiDetectionService.analyzeImageBytes parses YOLO API response',
+      () async {
+    final mockClient = MockClient((request) async {
+      expect(request.url.toString(), 'http://127.0.0.1:8000/analyze');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['imageBase64'], isNotEmpty);
+      expect(body['conf'], 0.4);
+
+      return http.Response(
+        jsonEncode({
+          'violations': ['No Helmet', 'Wheelie'],
+          'detections': [
+            {'className': 'without-helmet', 'confidence': 0.89},
+            {'className': 'wheelie', 'confidence': 0.94},
+          ],
+          'annotatedImageDataUrl': 'data:image/jpeg;base64,AAAA',
+        }),
+        200,
+      );
+    });
+
+    final service = AiDetectionService(baseUrl: 'http://127.0.0.1:8000');
+    final result = await service.analyzeImageBytes(
+      Uint8List.fromList([1, 2, 3, 4]),
+      client: mockClient,
+    );
+
+    expect(result.violations, ['No Helmet', 'Wheelie']);
+    expect(result.detections.length, 2);
+    expect(result.detections.first.className, 'without-helmet');
+    expect(result.detections.first.confidence, 0.89);
+    expect(result.annotatedImageDataUrl, 'data:image/jpeg;base64,AAAA');
   });
 }
