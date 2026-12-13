@@ -1,0 +1,9 @@
+motorcycle
+rider
+with-helmet
+without-helmet
+license-plate
+side-mirror
+gathering
+wheelie
+superman-stunt

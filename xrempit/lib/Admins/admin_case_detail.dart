@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -8,9 +9,11 @@ import '../Components/comment_message_tile.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Services/admin_audit_service.dart';
+import '../Services/ai_detection_service.dart';
 import '../Services/comment_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
+import '../Services/media_upload_service.dart';
 import '../Theme/app_theme.dart';
 
 class CaseDetailScreen extends StatefulWidget {
@@ -28,7 +31,80 @@ class CaseDetailScreen extends StatefulWidget {
 }
 
 class _CaseDetailScreenState extends State<CaseDetailScreen> {
+  final MediaUploadService _mediaService = MediaUploadService();
+  final AiDetectionService _aiService = AiDetectionService();
   bool _isSavingAudit = false;
+  bool _isAnalyzingPhoto = false;
+
+  Future<void> _uploadAndAnalyzePhoto(AdminReportItem report) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final picked = await _mediaService.pickImage(ImageSource.gallery);
+    if (picked == null || !mounted) return;
+
+    setState(() => _isAnalyzingPhoto = true);
+    try {
+      final result = await _aiService.analyzeImageBytes(picked.bytes);
+      await _aiService.saveReportAiAnalysis(
+        docId: report.docId,
+        imageURL: result.annotatedImageDataUrl,
+        aiViolations: result.violations,
+      );
+      if (!mounted) return;
+      final tagText = result.violations.isEmpty
+          ? 'No violations detected.'
+          : 'Tags: ${result.violations.join(', ')}';
+      messenger.showSnackBar(
+        SnackBar(content: Text('YOLO scan complete. $tagText')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'AI scan failed (make sure ai_server is running on ${_aiService.baseUrl}): $e',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isAnalyzingPhoto = false);
+      }
+    }
+  }
+
+  Future<void> _rescanExistingPhoto(AdminReportItem report) async {
+    if (report.imageURL.trim().isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isAnalyzingPhoto = true);
+    try {
+      final result = await _aiService.analyzeImageUrl(report.imageURL);
+      await _aiService.saveReportAiAnalysis(
+        docId: report.docId,
+        imageURL: result.annotatedImageDataUrl,
+        aiViolations: result.violations,
+      );
+      if (!mounted) return;
+      final tagText = result.violations.isEmpty
+          ? 'No violations detected.'
+          : 'Tags: ${result.violations.join(', ')}';
+      messenger.showSnackBar(
+        SnackBar(content: Text('YOLO re-scan complete. $tagText')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'AI re-scan failed (make sure ai_server is running on ${_aiService.baseUrl}): $e',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isAnalyzingPhoto = false);
+      }
+    }
+  }
 
   Future<void> _openMap(GeoPoint point) async {
     final url =
@@ -271,7 +347,10 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (currentReport.imageURL.isNotEmpty)
-                            ReportImagePreview(url: currentReport.imageURL)
+                            ReportImagePreview(
+                              url: currentReport.imageURL,
+                              height: 420,
+                            )
                           else
                             _EmptyNoteRow(
                               icon: Icons.image_not_supported_outlined,
@@ -286,11 +365,24 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                               children: currentReport.aiViolations
                                   .map(
                                     (tag) => Chip(
-                                      label: Text(tag),
-                                      avatar: const Icon(
-                                        Icons.verified_outlined,
-                                        size: 16,
+                                      label: Text(
+                                        tag,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: theme.colorScheme.error,
+                                        ),
                                       ),
+                                      avatar: Icon(
+                                        Icons.warning_amber_rounded,
+                                        size: 16,
+                                        color: theme.colorScheme.error,
+                                      ),
+                                      side: BorderSide(
+                                        color: theme.colorScheme.error
+                                            .withValues(alpha: 0.45),
+                                      ),
+                                      backgroundColor: theme.colorScheme.error
+                                          .withValues(alpha: 0.08),
                                     ),
                                   )
                                   .toList(),
@@ -301,6 +393,45 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                               text: 'No AI violation tags recorded.',
                               color: statusColors.mutedText,
                             ),
+                          if (_isAnalyzingPhoto) ...[
+                            const SizedBox(height: 12),
+                            const LinearProgressIndicator(),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Running YOLO violation scan...',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: statusColors.mutedText,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _isAnalyzingPhoto
+                                    ? null
+                                    : () =>
+                                        _uploadAndAnalyzePhoto(currentReport),
+                                icon: const Icon(
+                                  Icons.document_scanner_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Upload & AI Scan'),
+                              ),
+                              if (currentReport.imageURL.isNotEmpty)
+                                OutlinedButton.icon(
+                                  onPressed: _isAnalyzingPhoto
+                                      ? null
+                                      : () =>
+                                          _rescanExistingPhoto(currentReport),
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: const Text('Re-run AI Scan'),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -333,6 +464,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                               const SizedBox(height: 10),
                               ReportImagePreview(
                                 url: currentReport.evidenceURL,
+                                height: 320,
                               ),
                             ],
                           ],
