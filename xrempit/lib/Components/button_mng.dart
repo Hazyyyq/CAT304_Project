@@ -1,38 +1,50 @@
 import 'package:flutter/material.dart';
 
 class ButtonMng extends StatelessWidget {
-
-  final Function()? onTap;
+  final VoidCallback? onTap;
   final String text;
+  final bool isLoading;
 
-  const ButtonMng ({
+  const ButtonMng({
     super.key,
     required this.onTap,
     required this.text,
+    this.isLoading = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
 
-    return  GestureDetector(
-
-      onTap: onTap,
-
-      child: Container(
-        
-        padding: EdgeInsets.all(25),
-        margin: EdgeInsets.symmetric(horizontal: 25),
-        decoration: BoxDecoration(
-          color: Colors.black45,
-          borderRadius: BorderRadius.circular(8)),
-      
-        child: Center(
-          child: Text(
-            text,
-            style: TextStyle(color: Colors.white),),
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: ElevatedButton(
+        onPressed: isLoading ? null : onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: theme.colorScheme.primary,
+          foregroundColor: theme.colorScheme.onPrimary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
+        child: isLoading
+            ? SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: theme.colorScheme.onPrimary,
+                ),
+              )
+            : Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
       ),
     );
   }
-
 }

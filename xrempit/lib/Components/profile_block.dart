@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-
 import 'package:firebase_auth/firebase_auth.dart';
-//import 'package:xrempit/comp_manager/FetchMng/FetchProfile.dart';
+
 import '../Services/edit_profile_service.dart';
+import '../Theme/app_theme.dart';
 
 class ProfileBlock extends StatelessWidget {
   final String text;
@@ -20,83 +20,113 @@ class ProfileBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          color: Colors.grey[200],
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 20, 10, 10),
-            child: Text(
-              '$text: $detailsText',
-              style: const TextStyle(fontSize: 20),
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: statusColors.cardBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusColors.mutedText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detailsText.trim().isEmpty ? 'Not set' : detailsText,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: detailsText.trim().isEmpty
+                        ? statusColors.mutedText
+                        : theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-        if (isEditable) ...{
-          IconButton(
-            icon: const Icon(Icons.edit),
-            onPressed: () {
-              debugPrint("Edit button pressed for $text details: $typeDetails");
+          if (isEditable)
+            IconButton(
+              icon: Icon(
+                Icons.edit_outlined,
+                color: theme.colorScheme.secondary,
+              ),
+              tooltip: 'Edit $text',
+              onPressed: () {
+                final controller = TextEditingController(text: detailsText);
 
-              showDialog(
-                context: context,
-                builder: (dialogContext) {
-                  TextEditingController controller =
-                      TextEditingController(text: detailsText);
-                  final String uid = FirebaseAuth.instance.currentUser!.uid;
-
-                  return AlertDialog(
-                    title: Text('Edit $text'),
-                    content: TextField(
-                      controller: controller,
-                      decoration: InputDecoration(hintText: 'Enter new $text'),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        child: const Text('Cancel'),
+                showDialog(
+                  context: context,
+                  builder: (dialogContext) {
+                    return AlertDialog(
+                      title: Text('Edit $text'),
+                      content: TextField(
+                        controller: controller,
+                        decoration: InputDecoration(
+                          hintText: 'Enter new $text',
+                        ),
                       ),
-                      TextButton(
-                        onPressed: () async {
-                          final newText = controller.text.trim();
-                          if (newText.isNotEmpty) {
-                            final messenger =
-                                ScaffoldMessenger.of(dialogContext);
-                            final dialogNavigator =
-                                Navigator.of(dialogContext);
-                            final rootNavigator = Navigator.of(context);
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('Cancel'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () async {
+                            final newText = controller.text.trim();
+                            final user = FirebaseAuth.instance.currentUser;
+                            if (newText.isEmpty || user == null) return;
+
+                            final messenger = ScaffoldMessenger.of(context);
+                            final dialogNavigator = Navigator.of(dialogContext);
 
                             final editDetails = EditProfileDetails(
                               profileType: typeDetails,
                               editText: newText,
                             );
 
-                            // Update Firestore
-                            await updateUserProfile(uid, editDetails);
-
-                            // Show confirmation
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text('$text updated successfully!'),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-
-                            dialogNavigator.pop(); // Close the AlertDialog
-                            rootNavigator.pop(); // Navigate back to main menu
-                          }
-                        },
-                        child: const Text('Save'),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
-        },
-      ],
+                            try {
+                              await updateUserProfile(user.uid, editDetails);
+                              if (!dialogContext.mounted) return;
+                              dialogNavigator.pop();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('$text updated successfully!'),
+                                  duration: const Duration(seconds: 2),
+                                ),
+                              );
+                            } catch (e) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('Failed to update $text: $e'),
+                                ),
+                              );
+                            }
+                          },
+                          child: const Text('Save'),
+                        ),
+                      ],
+                    );
+                  },
+                ).whenComplete(controller.dispose);
+              },
+            ),
+        ],
+      ),
     );
   }
 }

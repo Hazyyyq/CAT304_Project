@@ -3,19 +3,26 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:latlong2/latlong.dart';
 
 import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
+import 'Components/dev_user_switcher.dart';
+import 'Components/xrempit_logo.dart';
 import 'Routes/app_routes.dart';
 import 'Services/auth_service.dart';
 import 'Services/firestore_service.dart';
+import 'Theme/app_theme.dart';
 import 'Pages/user_profiles_screen.dart';
 import 'Pages/report_screen.dart';
 import 'Pages/report_list_screen.dart';
 import 'Pages/heatmap_screen.dart';
 
-//import 'Admins/admin_home.dart';
+/// Set to `false` to disable the development user switcher menu everywhere.
+const bool kEnableDevUserSwitcher = true;
+
+final GlobalKey<NavigatorState> xrempitNavigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> xrempitMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,14 +43,29 @@ class XRempitApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'XRempit',
-      theme: ThemeData(
-        primarySwatch: Colors.red,
-      ),
-      initialRoute: AppRoutes.auth,
-      onGenerateRoute: _onGenerateRoute,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: appThemeMode,
+      builder: (context, mode, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          navigatorKey: xrempitNavigatorKey,
+          scaffoldMessengerKey: xrempitMessengerKey,
+          title: 'XRempit',
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: mode,
+          initialRoute: AppRoutes.auth,
+          onGenerateRoute: _onGenerateRoute,
+          builder: kEnableDevUserSwitcher
+              ? (context, child) => DevUserSwitcherOverlay(
+                    enabled: kEnableDevUserSwitcher,
+                    navigatorKey: xrempitNavigatorKey,
+                    messengerKey: xrempitMessengerKey,
+                    child: child ?? const SizedBox.shrink(),
+                  )
+              : null,
+        );
+      },
     );
   }
 
@@ -51,7 +73,7 @@ class XRempitApp extends StatelessWidget {
     switch (settings.name) {
       case AppRoutes.auth:
         return MaterialPageRoute(
-          builder: (_) => AuthPage(),
+          builder: (_) => const AuthPage(),
         );
 
       case AppRoutes.home:
@@ -61,41 +83,35 @@ class XRempitApp extends StatelessWidget {
 
       case AppRoutes.heatmap:
         return MaterialPageRoute(
-          builder: (_) => HeatmapScreen(),
+          builder: (_) => const HeatmapScreen(),
         );
 
       case AppRoutes.report:
         return MaterialPageRoute(
-          builder: (_) => ReportScreen(),
+          builder: (_) => const ReportScreen(),
         );
 
       case AppRoutes.reportList:
         return MaterialPageRoute(
-          builder: (_) => ReportListScreen(),
+          builder: (_) => const ReportListScreen(),
         );
 
       case AppRoutes.profile:
         return MaterialPageRoute(
-          builder: (_) => UserProfilesScreen(),
+          builder: (_) => const UserProfilesScreen(),
         );
 
       case AppRoutes.adminHome:
         return MaterialPageRoute(
-          builder: (_) => AdminHomePage(),
+          builder: (_) => const AdminHomePage(),
         );
 
       default:
         return MaterialPageRoute(
-          builder: (_) => AuthPage(),
+          builder: (_) => const AuthPage(),
         );
     }
   }
-}
-
-// ================= Sign out =================
-
-void signOut() {
-  FirebaseAuth.instance.signOut();
 }
 
 // ================= Home Screen =================
@@ -107,188 +123,261 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String userName = '';
-  List<LatLng> userPoints = [];
+  Future<void> _confirmSignOut() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
 
-  @override
-  void initState() {
-    super.initState();
-    fetchUserName();
-  }
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
 
-  Future<void> fetchUserName() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final doc = await firestoreDb
-            .collection('users')
-            .doc(user.uid)
-            .get();
-
-        if (!mounted) return;
-        if (doc.exists) {
-          setState(() {
-            userName = doc.data()?['name'] ?? '';
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("Error fetching user name: $e");
+    if (shouldLogout == true) {
+      await FirebaseAuth.instance.signOut();
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Signed out successfully')),
+      );
+      navigator.pushNamedAndRemoveUntil(
+        AppRoutes.auth,
+        (route) => false,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () {
-                    debugPrint("UserProfile button pressed");
-                    Navigator.pushNamed(context, AppRoutes.profile);
-                  },
-                  icon: const Icon(Icons.account_circle_sharp, size: 30),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.of(context).size.width * 0.4,
-                  ),
-                  child: StreamBuilder<DocumentSnapshot>(
-                    stream: firestoreDb
-                        .collection('users')
-                        .doc(FirebaseAuth.instance.currentUser!.uid)
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Text(
-                          'Hello, ...',
-                          style: TextStyle(fontSize: 14),
-                          overflow: TextOverflow.ellipsis,
-                        );
-                      }
-                      if (!snapshot.hasData || !snapshot.data!.exists) {
-                        return const Text(
-                          'Hello, User',
-                          style: TextStyle(fontSize: 14),
-                          overflow: TextOverflow.ellipsis,
-                        );
-                      }
-                      final userData = snapshot.data!.data() as Map<String, dynamic>;
-                      final username = userData['name'] ?? 'User';
-                      return Text(
-                        'Hello, $username',
-                        style: const TextStyle(fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const Spacer(),
-            const Text.rich(
-              TextSpan(
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                children: [
-                  TextSpan(
-                    text: 'X',
-                    style: TextStyle(color: Color(0xFFFF0000)),
-                  ),
-                  TextSpan(text: 'Rempit'),
-                ],
-              ),
-            ),
-            const Spacer(flex: 2),
-          ],
+        title: const XRempitBrandMark(
+          iconSize: 28,
+          fontSize: 20,
+          lightText: true,
         ),
         actions: [
+          const ThemeToggleButton(color: Color(0xFFF8FAFC)),
           IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final navigator = Navigator.of(context);
-
-              final shouldLogout = await showDialog<bool>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text("Sign Out"),
-                  content: const Text("Are you sure you want to sign out?"),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text("Cancel"),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text("Sign Out"),
-                    ),
-                  ],
-                ),
-              );
-
-              if (shouldLogout == true) {
-                await FirebaseAuth.instance.signOut();
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Signed out successfully')),
-                );
-                navigator.pushNamedAndRemoveUntil(
-                  AppRoutes.auth,
-                  (route) => false,
-                );
-              }
+            tooltip: 'Profile',
+            onPressed: () {
+              Navigator.pushNamed(context, AppRoutes.profile);
             },
+            icon: const Icon(Icons.account_circle_outlined),
+          ),
+          IconButton(
+            tooltip: 'Sign Out',
+            icon: const Icon(Icons.logout),
+            onPressed: _confirmSignOut,
           ),
         ],
       ),
       body: Column(
         children: [
-          Expanded(
-            flex: 1,
-            child: HeatmapScreen(),
-          ),
-          Expanded(
-            flex: 1,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              border: Border(
+                bottom: BorderSide(color: statusColors.cardBorder),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: currentUser == null
+                      ? Text(
+                          'Hello, Guest',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : StreamBuilder<DocumentSnapshot>(
+                          stream: firestoreDb
+                              .collection('users')
+                              .doc(currentUser.uid)
+                              .snapshots(),
+                          builder: (context, snapshot) {
+                            String username = 'User';
+                            if (snapshot.hasData && snapshot.data!.exists) {
+                              final userData = snapshot.data!.data()
+                                  as Map<String, dynamic>?;
+                              username =
+                                  userData?['name']?.toString().trim().isNotEmpty ==
+                                          true
+                                      ? userData!['name'].toString()
+                                      : 'User';
+                            } else if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              username = '...';
+                            }
+                            return Text(
+                              'Hello, $username',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColors.radarAccent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: statusColors.radarAccent.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          padding: const EdgeInsets.all(15),
-                          shape: const CircleBorder(),
-                        ),
-                        onPressed: () {
-                          Navigator.pushNamed(context, AppRoutes.reportList);
-                        },
-                        child: const Icon(Icons.article, color: Colors.deepPurple, size: 25),
+                      Icon(
+                        Icons.map_outlined,
+                        size: 14,
+                        color: statusColors.radarAccent,
                       ),
-                      const SizedBox(width: 20),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Live Map',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: statusColors.radarAccent,
                         ),
-                        onPressed: () {
-                          Navigator.pushNamed(context, AppRoutes.report);
-                        },
-                        icon: const Icon(Icons.report),
-                        label: const Text('Report Incident'),
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+          const Expanded(
+            child: HeatmapScreen(),
+          ),
+          HomeActionDock(
+            onReportsPressed: () {
+              Navigator.pushNamed(context, AppRoutes.reportList);
+            },
+            onReportSightingPressed: () {
+              Navigator.pushNamed(context, AppRoutes.report);
+            },
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class HomeActionDock extends StatelessWidget {
+  final VoidCallback onReportsPressed;
+  final VoidCallback onReportSightingPressed;
+
+  const HomeActionDock({
+    super.key,
+    required this.onReportsPressed,
+    required this.onReportSightingPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(
+          top: BorderSide(color: statusColors.cardBorder),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: onReportsPressed,
+                      icon: const Icon(Icons.list_alt_rounded, size: 20),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Live Reports',
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: onReportSightingPressed,
+                      icon: const Icon(Icons.add_a_photo_outlined, size: 20),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Report Sighting',
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

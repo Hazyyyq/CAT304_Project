@@ -31,13 +31,14 @@ class _CameraServiceState extends State<CameraService>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (cameraController == null ||
-        cameraController?.value.isInitialized == false) {
+    final controller = cameraController;
+    if (controller == null || !controller.value.isInitialized) {
       return;
     }
 
     if (state == AppLifecycleState.inactive) {
-      cameraController?.dispose();
+      cameraController = null;
+      controller.dispose();
     } else if (state == AppLifecycleState.resumed) {
       _setupCameraController();
     }
@@ -90,23 +91,26 @@ class _CameraServiceState extends State<CameraService>
   }
 
   Future<void> _setupCameraController() async {
-    final List<CameraDescription> detectedCameras = await availableCameras();
-    if (detectedCameras.isNotEmpty) {
+    try {
+      final List<CameraDescription> detectedCameras = await availableCameras();
+      if (!mounted || detectedCameras.isEmpty) return;
+
+      final controller = CameraController(
+        detectedCameras.first,
+        ResolutionPreset.high,
+      );
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+
       setState(() {
         cameras = detectedCameras;
-        cameraController = CameraController(
-          detectedCameras.first,
-          ResolutionPreset.high,
-        );
+        cameraController = controller;
       });
-      cameraController?.initialize().then((_) {
-        if (!mounted) return;
-        setState(() {});
-      }).catchError(
-        (Object e) {
-          debugPrint(e.toString());
-        },
-      );
+    } catch (e) {
+      debugPrint(e.toString());
     }
   }
 }

@@ -1,48 +1,43 @@
 import 'dart:typed_data';
 
-import "package:flutter/material.dart";
+import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../Components/button_mng.dart';
 import '../Components/text_file_mng.dart';
+import '../Services/ai_detection_service.dart';
 import '../Services/fetch_location_service.dart';
+import '../Services/fetch_profile_service.dart';
 import '../Services/type_report_counter_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/media_upload_service.dart';
+import '../Theme/app_theme.dart';
 import 'camera_screen.dart';
 
 class ReportScreen extends StatefulWidget {
-
   const ReportScreen({super.key});
 
   @override
   State<ReportScreen> createState() => _ReportScreenState();
 }
 
-class UserInfo {
-  final String username;
-
-  UserInfo({
-    required this.username, 
-
-    });
-}
-
 class _ReportScreenState extends State<ReportScreen> {
+  static const List<String> _categories = [
+    'Illegal Racing',
+    'Gathering',
+    'Accident',
+    'Other',
+  ];
 
-  String category = "Illegal Racing";
+  String category = 'Illegal Racing';
 
-  //final TextEditingController courseCtrl = TextEditingController();
   final TextEditingController detailsCtrl = TextEditingController();
-  final TextEditingController idCtrl = TextEditingController();
   final TextEditingController locCtrl = TextEditingController();
-  final TextEditingController locDetailsCtrl = TextEditingController();
-  //final TextEditingController statusCtrl = TextEditingController();
-  final TextEditingController typeCtrl = TextEditingController();
-  final String uid = FirebaseAuth.instance.currentUser!.uid;
 
   final MediaUploadService _mediaService = MediaUploadService();
+  final AiDetectionService _aiService = AiDetectionService();
   Uint8List? selectedImageBytes;
   String? selectedImageName;
 
@@ -50,7 +45,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _pickFromGallery() async {
     final result = await _mediaService.pickImage(ImageSource.gallery);
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         selectedImageBytes = result.bytes;
         selectedImageName = result.file.name;
@@ -59,9 +54,9 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _openCamera() async {
-    final result = await Navigator.push<({Uint8List bytes, String name})> (
+    final result = await Navigator.push<({Uint8List bytes, String name})>(
       context,
-      MaterialPageRoute(builder: (_) => const CameraService())
+      MaterialPageRoute(builder: (_) => const CameraService()),
     );
 
     if (result != null && mounted) {
@@ -74,183 +69,349 @@ class _ReportScreenState extends State<ReportScreen> {
 
   @override
   void dispose() {
-    //courseCtrl.dispose();
     detailsCtrl.dispose();
-    idCtrl.dispose();
     locCtrl.dispose();
-    locDetailsCtrl.dispose();
-    //statusCtrl.dispose();
-    typeCtrl.dispose();
-    //nameCtrl.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('Report Sightings')),
-      body: Padding(
-        padding: EdgeInsets.all(24),
-        child: Column(
-          children: [
-            DropdownButton<String>(
-              value: category,
-              itemHeight: 56,
-              items: ["Illegal Racing", "Gathering", "Accident", "Other"].map((e) {
-                return DropdownMenuItem(value: e, child: Text(e));
-              }).toList(),
-              onChanged: (val) {
-                setState(() {
-                  category = val!;
-                });
-              },
-            ),
-
-            Spacer(),
-
-            if (selectedImageBytes != null) ...[
-              SizedBox(height: 12),
-              Image.memory(
-                selectedImageBytes!,
-                height: 400,
-                cacheWidth: 400,
-                fit: BoxFit.cover,
-              ),
-            ],
-
-            Spacer(),
-
-            OutlinedButton.icon(
-              onPressed: _openCamera,
-              icon: const Icon(Icons.camera_alt),
-              label: const Text ('Take Photo'),
-            ),
-
-            SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _pickFromGallery,
-              icon: const Icon(Icons.folder_open),
-              label: Text(selectedImageName ?? 'Choose Image from Folder'),
-            ),
-
-            SizedBox(height: 16),
-            TextFieldMng(
-              controller: detailsCtrl,
-              obscureText: false,
-              hintText: "Describe incident (Optional)",
-            ),
-
-            SizedBox(height: 16),
-            TextFieldMng(
-              controller: locCtrl,
-              obscureText: false,
-              hintText: "Location (Optional)",
-            ),
-
-            SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: () {
-                submitReport(uid, category, detailsCtrl.text.trim(), locCtrl.text.trim());
-              },
-
-              child: Text('Submit Report'),
-            ),
-
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<UserInfo> fetchUserInfo() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final doc = await firestoreDb
-            .collection('users')
-            .doc(user.uid)
-            .get();
-
-        if (doc.exists) {
-          final data = doc.data();
-          return UserInfo(
-            username: data?['name'] ?? '',
-          );
-
-          }
-        }
-      }
-       catch (e) {
-      debugPrint("Error fetching user name: $e");
-    }
-  return UserInfo(username: '');
-
-  }
-
-
-  Future <void> addReport(String userName, String userId, String type, String details, String location, String reportId ) async {
-   
-   try {
+  Future<void> addReport(
+    String userName,
+    String userId,
+    String type,
+    String details,
+    String location,
+    String reportId, {
+    String imageURL = '',
+    List<String> aiViolations = const [],
+  }) async {
     final locDetails = await getCurrentLocation();
-    debugPrint("Location fetched: $locDetails");
+    debugPrint('Location fetched: $locDetails');
 
-    GeoPoint geoPoint = locDetails != null
+    final GeoPoint geoPoint = locDetails != null
         ? GeoPoint(locDetails.latitude, locDetails.longitude)
-        : GeoPoint(0, 0);
+        : const GeoPoint(0, 0);
 
-    await firestoreDb.collection("reports").add({
-      "Details": details,
-      "ID": reportId,
-      "Location": location,
-      "GeoPoint": geoPoint,
-      "Status": "Pending",
-      "Time": FieldValue.serverTimestamp(),
-      "Type": type,
-      "Username": userName,
-      "UserID": userId,
+    await firestoreDb.collection('reports').add({
+      'Details': details,
+      'ID': reportId,
+      'Location': location,
+      'GeoPoint': geoPoint,
+      'Status': 'Pending',
+      'Time': FieldValue.serverTimestamp(),
+      'Type': type,
+      'Username': userName,
+      'UserID': userId,
+      if (imageURL.isNotEmpty) 'imageURL': imageURL,
+      if (aiViolations.isNotEmpty) 'aiViolations': aiViolations,
     });
 
-    debugPrint("Report submitted successfully.");
-  } catch (e) {
-    debugPrint("Error submitting report: $e");
-  } //nanti kene refine lagi
-}
+    debugPrint('Report submitted successfully.');
+  }
 
-
-    void _showSuccessDialog() {
+  void _showDialogMessage(String title, String message) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Success'),
-        content: Text('Report Submitted!'),
+        title: Text(title),
+        content: Text(message),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), // go back to login
-            child: Text('OK'),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
           ),
         ],
       ),
     );
   }
 
-    void submitReport( String userId, String category, String details, String location) async {
-      setState(() => isLoading = true);
+  Future<void> submitReport(
+    String category,
+    String details,
+    String location,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _showDialogMessage('Error', 'Please sign in before submitting a report.');
+      return;
+    }
 
-      
-      final userInfo =  await fetchUserInfo();
+    setState(() => isLoading = true);
+
+    try {
+      String imageURL = '';
+      List<String> aiViolations = const [];
+      bool aiOffline = false;
+
+      if (selectedImageBytes != null) {
+        try {
+          final aiResult =
+              await _aiService.analyzeImageBytes(selectedImageBytes!);
+          imageURL = aiResult.annotatedImageDataUrl;
+          aiViolations = aiResult.violations;
+        } catch (e) {
+          debugPrint('AI scan skipped (server offline or error): $e');
+          aiOffline = true;
+          if (selectedImageBytes!.length <= 450000) {
+            imageURL = AiDetectionService.encodeBytesAsDataUrl(
+              selectedImageBytes!,
+            );
+          }
+        }
+      }
+
+      final userInfo = await fetchUserInfo(user.uid);
       final reportId = await generateCustomReportId(category);
 
       await addReport(
         userInfo.username,
-        userId, 
-        category, 
-        details, 
+        user.uid,
+        category,
+        details,
         location,
         reportId,
+        imageURL: imageURL,
+        aiViolations: aiViolations,
       );
-      setState(() => isLoading = false);
-      _showSuccessDialog();
-    } 
 
+      if (!mounted) return;
+      detailsCtrl.clear();
+      locCtrl.clear();
+      setState(() {
+        selectedImageBytes = null;
+        selectedImageName = null;
+      });
+      final summaryBuffer = StringBuffer('Sighting $reportId has been logged.');
+      if (aiViolations.isNotEmpty) {
+        summaryBuffer.write('\n\nDetected violations: ${aiViolations.join(', ')}');
+      } else if (aiOffline) {
+        summaryBuffer.write(
+          '\n\nNote: Local AI server was unreachable, so AI violation scanning was skipped.',
+        );
+      }
+      _showDialogMessage('Report Submitted', summaryBuffer.toString());
+    } catch (e) {
+      debugPrint('Error submitting report: $e');
+      if (!mounted) return;
+      _showDialogMessage('Submission Error', 'Failed to submit report: $e');
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Report Sighting'),
+        actions: const [
+          ThemeToggleButton(color: Color(0xFFF8FAFC)),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Incident Evidence',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'GPS location is captured automatically upon submission.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: statusColors.mutedText,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                            ),
+                            onPressed: isLoading ? null : _openCamera,
+                            icon: const Icon(Icons.camera_alt_outlined, size: 19),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Take Photo',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                            ),
+                            onPressed: isLoading ? null : _pickFromGallery,
+                            icon: const Icon(
+                              Icons.photo_library_outlined,
+                              size: 19,
+                            ),
+                            label: Text(
+                              selectedImageName ?? 'Gallery',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (selectedImageBytes != null) ...[
+                      const SizedBox(height: 14),
+                      Stack(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            height: 300,
+                            decoration: BoxDecoration(
+                              color: statusColors.inputFill,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: statusColors.cardBorder,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                selectedImageBytes!,
+                                width: double.infinity,
+                                height: 300,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: IconButton.filled(
+                              style: IconButton.styleFrom(
+                                backgroundColor: Colors.black54,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: isLoading
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        selectedImageBytes = null;
+                                        selectedImageName = null;
+                                      });
+                                    },
+                              icon: const Icon(Icons.close, size: 18),
+                              tooltip: 'Remove photo',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'YOLO violation tags will be scanned automatically when submitted.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: statusColors.mutedText,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    Text(
+                      'Category',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _categories.map((item) {
+                        final selected = category == item;
+                        return ChoiceChip(
+                          label: Text(item),
+                          selected: selected,
+                          selectedColor:
+                              theme.colorScheme.primary.withValues(alpha: 0.16),
+                          labelStyle: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
+                          side: BorderSide(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : statusColors.cardBorder,
+                          ),
+                          onSelected: isLoading
+                              ? null
+                              : (isSelected) {
+                                  if (isSelected) {
+                                    setState(() => category = item);
+                                  }
+                                },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 20),
+                    TextFieldMng(
+                      controller: detailsCtrl,
+                      obscureText: false,
+                      hintText: 'Describe incident (Optional)',
+                      prefixIcon: Icons.notes_outlined,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFieldMng(
+                      controller: locCtrl,
+                      obscureText: false,
+                      hintText: 'Landmark or road name (Optional)',
+                      prefixIcon: Icons.location_on_outlined,
+                    ),
+                    const SizedBox(height: 24),
+                    ButtonMng(
+                      onTap: () => submitReport(
+                        category,
+                        detailsCtrl.text.trim(),
+                        locCtrl.text.trim(),
+                      ),
+                      text: 'Submit Report',
+                      isLoading: isLoading,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
