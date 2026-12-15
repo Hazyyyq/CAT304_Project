@@ -1,13 +1,42 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xrempit/Models/police_action_report.dart';
 import 'package:xrempit/Models/police_case_status.dart';
+import 'package:xrempit/Police/police_action_form_screen.dart';
 import 'package:xrempit/Police/police_case_detail_screen.dart';
+import 'package:xrempit/Services/evidence_upload_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
 import 'package:xrempit/Services/police_action_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
+
+class StubEvidenceStore implements EvidenceStorageStore {
+  final Map<String, Uint8List?> data;
+  final List<String> loadedRefs = [];
+  final Set<String> errorRefs;
+  Completer<void>? gate;
+
+  StubEvidenceStore(this.data, {this.errorRefs = const {}, this.gate});
+
+  @override
+  Future<String> saveEvidence({
+    required String reportDocId,
+    required EvidenceItem item,
+  }) async =>
+      'evidence:stub';
+
+  @override
+  Future<Uint8List?> loadEvidenceBytes(String evidenceRef) async {
+    loadedRefs.add(evidenceRef);
+    if (gate != null) await gate!.future;
+    if (errorRefs.contains(evidenceRef)) {
+      throw Exception('read error');
+    }
+    return data[evidenceRef];
+  }
+}
 
 class StubActionStore implements PoliceActionStore {
   final StreamController<List<PoliceActionReport>> controller =
@@ -180,5 +209,79 @@ void main() {
     expect(store.watchCalls, 1);
     expect(find.text('Patrol checking area.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'updates top status from live actions, handles evidence loading/error, and opens PoliceActionFormScreen',
+      (tester) async {
+    final store = StubActionStore();
+    addTearDown(store.close);
+    final evidenceGate = Completer<void>();
+    final evidenceStore = StubEvidenceStore(
+      {
+        'evidence:ev-1': Uint8List.fromList([137, 80, 78, 71]),
+        'evidence:missing': null,
+      },
+      errorRefs: const {'evidence:broken'},
+      gate: evidenceGate,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceCaseDetailScreen(
+          report: sampleReport(status: 'Pending'),
+          actionService: PoliceActionService(store: store),
+          evidenceService: EvidenceUploadService(store: evidenceStore),
+          now: DateTime(2026, 12, 13, 20, 0),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Visible on public map'), findsOneWidget);
+
+    store.controller.add([
+      PoliceActionReport(
+        id: 'act-1',
+        reportDocId: 'doc-1',
+        reportCode: 'ILL0001',
+        officerUid: 'uid-1',
+        officerName: 'Insp. Johan',
+        officerBadge: 'PDRM-1042',
+        status: CaseStatus.resolved,
+        actionSummary: 'Roadblock completed.',
+        evidenceRefs: const [
+          'evidence:ev-1',
+          'evidence:missing',
+          'evidence:broken',
+        ],
+        actionTakenAt: DateTime(2026, 12, 15, 19, 0),
+      ),
+    ]);
+    await tester.pump();
+
+    // Top overview card must reflect Resolved status immediately
+    expect(find.text('Cleared from public map (Resolved)'), findsOneWidget);
+
+    await tester.tap(find.text('View Evidence'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    evidenceGate.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      evidenceStore.loadedRefs,
+      ['evidence:ev-1', 'evidence:missing', 'evidence:broken'],
+    );
+    expect(find.text('Evidence Attachments'), findsOneWidget);
+    expect(find.text('Evidence unavailable'), findsNWidgets(2));
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Record Police Action'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PoliceActionFormScreen), findsOneWidget);
   });
 }

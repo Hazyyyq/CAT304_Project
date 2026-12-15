@@ -9,6 +9,7 @@ import '../Models/police_case_status.dart';
 import '../Pages/comment_screen.dart';
 import '../Pages/heatmap_screen.dart';
 import '../Routes/app_routes.dart';
+import '../Services/evidence_upload_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/police_action_service.dart';
@@ -19,6 +20,7 @@ import 'police_triage_utils.dart';
 class PoliceHomePage extends StatefulWidget {
   final Stream<List<ReportDetails>>? reportsStream;
   final PoliceActionService? actionService;
+  final EvidenceUploadService? evidenceService;
   final Future<void> Function(GeoPoint point)? onOpenMap;
   final Widget? liveMapScreen;
   final DateTime? now;
@@ -27,6 +29,7 @@ class PoliceHomePage extends StatefulWidget {
     super.key,
     this.reportsStream,
     this.actionService,
+    this.evidenceService,
     this.onOpenMap,
     this.liveMapScreen,
     this.now,
@@ -464,6 +467,7 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                         builder: (_) => PoliceCaseDetailScreen(
                           report: report,
                           actionService: widget.actionService,
+                          evidenceService: widget.evidenceService,
                           onOpenMap: widget.onOpenMap,
                           now: widget.now,
                         ),
