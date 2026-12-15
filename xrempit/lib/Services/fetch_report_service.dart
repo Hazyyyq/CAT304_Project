@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../Models/police_case_status.dart';
 import 'firestore_service.dart';
 
 class ReportDetails {
@@ -103,18 +104,23 @@ int reportPriorityRank(String status, String type) {
 
 bool matchesReportFilter(String filter, String status, String type) {
   final normalizedFilter = filter.trim().toLowerCase();
-  final normalizedStatus = status.trim().toLowerCase();
+  final parsedStatus = parseCaseStatus(status);
   final normalizedType = type.trim().toUpperCase();
 
   switch (normalizedFilter) {
     case 'all':
       return true;
     case 'sos':
-      return normalizedStatus == 'pending' && normalizedType == 'SOS';
+      return !parsedStatus.isResolved && normalizedType == 'SOS';
     case 'pending':
-      return normalizedStatus == 'pending';
+      return parsedStatus == CaseStatus.pending;
+    case 'in progress':
+      return parsedStatus == CaseStatus.inProgress;
+    case 'unresolved':
+      return parsedStatus == CaseStatus.unresolved;
     case 'solved':
-      return normalizedStatus == 'solved' || normalizedStatus == 'resolved';
+    case 'resolved':
+      return parsedStatus.isResolved;
     default:
       return true;
   }

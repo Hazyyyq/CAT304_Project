@@ -2,44 +2,85 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
+import '../Models/police_case_status.dart';
+import '../Police/police_case_detail_screen.dart';
+import '../Police/police_triage_utils.dart';
+import '../Services/evidence_upload_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
+import '../Services/police_action_service.dart';
 import '../Theme/app_theme.dart';
 
 class AdminHomePage extends StatefulWidget {
-  const AdminHomePage({super.key});
+  static const List<String> adminFilters = [
+    'All',
+    'SOS',
+    'Pending',
+    'In Progress',
+    'Unresolved',
+    'Resolved',
+  ];
+
+  final Stream<List<ReportDetails>>? reportsStream;
+  final PoliceActionService? actionService;
+  final EvidenceUploadService? evidenceService;
+  final Future<void> Function(String docId, String newStatus)? onUpdateStatus;
+
+  const AdminHomePage({
+    super.key,
+    this.reportsStream,
+    this.actionService,
+    this.evidenceService,
+    this.onUpdateStatus,
+  });
 
   @override
   State<AdminHomePage> createState() => _AdminHomePageState();
 }
 
 class _AdminHomePageState extends State<AdminHomePage> {
-  static const List<String> _filters = ['All', 'SOS', 'Pending', 'Solved'];
-
-  final reportsRef = firestoreDb.collection('reports');
-  final commentsRef = firestoreDb.collection('comments_reports');
+  late Stream<List<ReportDetails>> _reportsStream;
   String selectedFilter = 'All';
 
+  @override
+  void initState() {
+    super.initState();
+    _reportsStream = widget.reportsStream ?? _createLiveReportsStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminHomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reportsStream != oldWidget.reportsStream) {
+      _reportsStream = widget.reportsStream ?? _createLiveReportsStream();
+    }
+  }
+
+  Stream<List<ReportDetails>> _createLiveReportsStream() {
+    return firestoreDb
+        .collection('reports')
+        .orderBy('Time', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) =>
+              snapshot.docs.map(ReportDetails.fromFirestore).toList(),
+        );
+  }
+
   Future<void> openMap(GeoPoint point) async {
-    final url =
-        'https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}';
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+      final launched = await openGoogleMapsForPoint(point);
+      if (!launched) {
+        messenger.showSnackBar(
           const SnackBar(content: Text('Could not open map.')),
         );
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Error opening map: $e')),
       );
     }
@@ -50,6 +91,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
   }
 
   void showComments(String reportId) {
+    final commentsRef = firestoreDb.collection('comments_reports');
     showDialog(
       context: context,
       builder: (context) {
@@ -112,17 +154,26 @@ class _AdminHomePageState extends State<AdminHomePage> {
   Future<void> _updateReportStatus(String docId, String newStatus) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await reportsRef.doc(docId).update({'Status': newStatus});
+      if (widget.onUpdateStatus != null) {
+        await widget.onUpdateStatus!(docId, newStatus);
+      } else {
+        await firestoreDb.collection('reports').doc(docId).update({
+          'Status': newStatus,
+          'isResolved': parseCaseStatus(newStatus).isResolved,
+        });
+      }
+      if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            newStatus == 'Solved'
+            parseCaseStatus(newStatus).isResolved
                 ? 'Marked as Resolved'
                 : 'Marked as Unresolved',
           ),
         ),
       );
     } catch (e) {
+      if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text('Error: $e')),
       );
@@ -139,10 +190,12 @@ class _AdminHomePageState extends State<AdminHomePage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const XRempitBrandMark(
-              iconSize: 26,
-              fontSize: 18,
-              lightText: true,
+            const Flexible(
+              child: XRempitBrandMark(
+                iconSize: 26,
+                fontSize: 18,
+                lightText: true,
+              ),
             ),
             const SizedBox(width: 10),
             Container(
@@ -181,43 +234,42 @@ class _AdminHomePageState extends State<AdminHomePage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
-          child: StreamBuilder<QuerySnapshot>(
-            stream: reportsRef.orderBy('Time', descending: true).snapshots(),
+          child: StreamBuilder<List<ReportDetails>>(
+            stream: _reportsStream,
             builder: (context, snapshot) {
-              if (!snapshot.hasData) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Failed to load reports.',
+                    style: TextStyle(color: statusColors.sos),
+                  ),
+                );
+              }
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
 
-              final List<QueryDocumentSnapshot> allReports =
-                  List.of(snapshot.data!.docs);
+              final allReports = List<ReportDetails>.of(
+                snapshot.data ?? const <ReportDetails>[],
+              );
 
               allReports.sort((a, b) {
-                final dataA = a.data() as Map<String, dynamic>? ?? {};
-                final dataB = b.data() as Map<String, dynamic>? ?? {};
-                final rankA = reportPriorityRank(
-                  dataA['Status']?.toString() ?? 'Pending',
-                  dataA['Type']?.toString() ?? '',
-                );
-                final rankB = reportPriorityRank(
-                  dataB['Status']?.toString() ?? 'Pending',
-                  dataB['Type']?.toString() ?? '',
-                );
+                final rankA = policePriorityRank(a.status, a.type);
+                final rankB = policePriorityRank(b.status, b.type);
                 if (rankA != rankB) return rankA.compareTo(rankB);
-                final timeA =
-                    (dataA['Time'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
-                final timeB =
-                    (dataB['Time'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
-                return timeB.compareTo(timeA);
+                return b.timestamp.compareTo(a.timestamp);
               });
 
-              final filteredReports = allReports.where((doc) {
-                final data = doc.data() as Map<String, dynamic>? ?? {};
-                return matchesReportFilter(
-                  selectedFilter,
-                  data['Status']?.toString() ?? 'Pending',
-                  data['Type']?.toString() ?? '',
-                );
-              }).toList();
+              final filteredReports = allReports
+                  .where(
+                    (report) => matchesReportFilter(
+                      selectedFilter,
+                      report.status,
+                      report.type,
+                    ),
+                  )
+                  .toList();
 
               return Column(
                 children: [
@@ -236,16 +288,16 @@ class _AdminHomePageState extends State<AdminHomePage> {
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: _filters.map((filter) {
-                          final count = allReports.where((doc) {
-                            final data =
-                                doc.data() as Map<String, dynamic>? ?? {};
-                            return matchesReportFilter(
-                              filter,
-                              data['Status']?.toString() ?? 'Pending',
-                              data['Type']?.toString() ?? '',
-                            );
-                          }).length;
+                        children: AdminHomePage.adminFilters.map((filter) {
+                          final count = allReports
+                              .where(
+                                (r) => matchesReportFilter(
+                                  filter,
+                                  r.status,
+                                  r.type,
+                                ),
+                              )
+                              .length;
                           final isSelected = selectedFilter == filter;
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
@@ -301,24 +353,22 @@ class _AdminHomePageState extends State<AdminHomePage> {
                             itemCount: filteredReports.length,
                             itemBuilder: (context, index) {
                               final report = filteredReports[index];
-                              final data =
-                                  report.data() as Map<String, dynamic>? ?? {};
-                              final id = data['ID']?.toString() ?? report.id;
-                              final geoPoint = data['GeoPoint'] as GeoPoint?;
-                              final status =
-                                  data['Status']?.toString() ?? 'Pending';
-                              final type = data['Type']?.toString() ?? 'Report';
-                              final details =
-                                  data['Details']?.toString() ?? '';
-                              final username =
-                                  data['Username']?.toString() ?? 'Unknown';
-                              final location =
-                                  data['Location']?.toString() ?? '';
-                              final rawTime = data['Time'] as Timestamp?;
-                              final formattedTime = rawTime != null
-                                  ? DateFormat('dd MMM yyyy · HH:mm')
-                                      .format(rawTime.toDate())
-                                  : 'Unknown time';
+                              final id = report.reportId.trim().isEmpty
+                                  ? report.docId
+                                  : report.reportId;
+                              final geoPoint = report.geoPoint;
+                              final validGeo = hasValidGeoPoint(geoPoint);
+                              final isResolved =
+                                  parseCaseStatus(report.status).isResolved;
+                              final type = report.type.trim().isEmpty
+                                  ? 'Report'
+                                  : report.type;
+                              final username = report.username.trim().isEmpty
+                                  ? 'Unknown'
+                                  : report.username;
+                              final formattedTime =
+                                  DateFormat('dd MMM yyyy · HH:mm')
+                                      .format(report.timestamp);
 
                               return Card(
                                 margin: const EdgeInsets.symmetric(
@@ -331,7 +381,11 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
                                           Container(
                                             padding: const EdgeInsets.symmetric(
@@ -349,36 +403,33 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w700,
                                               ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              type,
-                                              style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w700,
-                                              ),
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
+                                          Text(
+                                            type,
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                           StatusPill(
-                                            status: status,
-                                            type: type,
+                                            status: report.status,
+                                            type: report.type,
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: 10),
                                       Text(
-                                        details.trim().isEmpty
+                                        report.description.trim().isEmpty
                                             ? 'No description provided'
-                                            : details,
+                                            : report.description,
                                         style: TextStyle(
                                           fontSize: 14.5,
-                                          color: details.trim().isEmpty
-                                              ? statusColors.mutedText
-                                              : theme.colorScheme.onSurface,
+                                          color:
+                                              report.description.trim().isEmpty
+                                                  ? statusColors.mutedText
+                                                  : theme.colorScheme.onSurface,
                                         ),
                                       ),
                                       const SizedBox(height: 12),
@@ -391,14 +442,16 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                           ),
                                           const SizedBox(width: 4),
                                           Expanded(
-                                            child: geoPoint != null
+                                            child: validGeo
                                                 ? GestureDetector(
                                                     onTap: () =>
-                                                        openMap(geoPoint),
+                                                        openMap(geoPoint!),
                                                     child: Text(
-                                                      location.trim().isEmpty
-                                                          ? '${geoPoint.latitude.toStringAsFixed(5)}, ${geoPoint.longitude.toStringAsFixed(5)} (Open Map)'
-                                                          : '$location (Open Map)',
+                                                      report.location
+                                                              .trim()
+                                                              .isEmpty
+                                                          ? '${geoPoint!.latitude.toStringAsFixed(5)}, ${geoPoint.longitude.toStringAsFixed(5)} (Open Map)'
+                                                          : '${report.location} (Open Map)',
                                                       style: TextStyle(
                                                         color: theme.colorScheme
                                                             .secondary,
@@ -411,9 +464,11 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                                     ),
                                                   )
                                                 : Text(
-                                                    location.trim().isEmpty
+                                                    report.location
+                                                            .trim()
+                                                            .isEmpty
                                                         ? 'No location'
-                                                        : location,
+                                                        : report.location,
                                                     style: TextStyle(
                                                       color: statusColors
                                                           .mutedText,
@@ -430,11 +485,54 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                           color: statusColors.mutedText,
                                         ),
                                       ),
+                                      if (report.lastActionSummary
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: statusColors.inputFill,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            'Latest Police Action: ${report.lastActionSummary.trim()}',
+                                            style:
+                                                const TextStyle(fontSize: 13),
+                                          ),
+                                        ),
+                                      ],
                                       const SizedBox(height: 14),
                                       Wrap(
                                         spacing: 10,
                                         runSpacing: 8,
                                         children: [
+                                          OutlinedButton.icon(
+                                            onPressed: () {
+                                              Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      PoliceCaseDetailScreen(
+                                                    report: report,
+                                                    actionService:
+                                                        widget.actionService,
+                                                    evidenceService:
+                                                        widget.evidenceService,
+                                                    allowRecordAction: false,
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                            icon: Icon(
+                                              Icons.local_police_outlined,
+                                              size: 18,
+                                              color: statusColors.inProgress,
+                                            ),
+                                            label: const Text('Police Actions'),
+                                          ),
                                           OutlinedButton.icon(
                                             onPressed: () => showComments(id),
                                             icon: Icon(
@@ -445,12 +543,12 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                             ),
                                             label: const Text('View Comments'),
                                           ),
-                                          if (status == 'Pending')
+                                          if (!isResolved)
                                             ElevatedButton.icon(
                                               onPressed: () =>
                                                   _updateReportStatus(
-                                                report.id,
-                                                'Solved',
+                                                report.docId,
+                                                'Resolved',
                                               ),
                                               icon: const Icon(
                                                 Icons.check_circle_outline,
@@ -465,12 +563,12 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                                 foregroundColor: Colors.white,
                                               ),
                                             ),
-                                          if (status == 'Solved')
+                                          if (isResolved)
                                             OutlinedButton.icon(
                                               onPressed: () =>
                                                   _updateReportStatus(
-                                                report.id,
-                                                'Pending',
+                                                report.docId,
+                                                'Unresolved',
                                               ),
                                               icon: Icon(
                                                 Icons.undo,

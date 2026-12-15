@@ -13,6 +13,7 @@ class ReportBlock extends StatelessWidget {
   final String location;
   final String time;
   final String type;
+  final String lastActionSummary;
 
   const ReportBlock({
     super.key,
@@ -24,6 +25,7 @@ class ReportBlock extends StatelessWidget {
     required this.location,
     required this.time,
     required this.type,
+    this.lastActionSummary = '',
   });
 
   @override
@@ -127,6 +129,49 @@ class ReportBlock extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (lastActionSummary.trim().isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: statusColors.inputFill,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: statusColors.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.local_police_outlined,
+                          size: 14,
+                          color: statusColors.inProgress,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Police Update',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: statusColors.inProgress,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      lastActionSummary.trim(),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(

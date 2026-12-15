@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../Components/report_block.dart';
-import '../Services/fetch_report_service.dart';
+import '../Models/police_case_status.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
 
@@ -83,15 +83,17 @@ class _ReportListScreenState extends State<ReportListScreen> {
                   'timestamp': timestamp,
                   'status': data['Status']?.toString() ?? 'Pending',
                   'location': data['Location']?.toString() ?? '',
+                  'lastActionSummary':
+                      data['lastActionSummary']?.toString() ?? '',
                 };
               }).toList();
 
               reports.sort((a, b) {
-                final rankA = reportPriorityRank(
+                final rankA = policePriorityRank(
                   a['status'] as String,
                   a['type'] as String,
                 );
-                final rankB = reportPriorityRank(
+                final rankB = policePriorityRank(
                   b['status'] as String,
                   b['type'] as String,
                 );
@@ -119,6 +121,7 @@ class _ReportListScreenState extends State<ReportListScreen> {
                       status: report['status'] as String,
                       location: report['location'] as String,
                       type: report['type'] as String,
+                      lastActionSummary: report['lastActionSummary'] as String,
                     );
                   },
                 ),

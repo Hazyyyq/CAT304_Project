@@ -21,6 +21,7 @@ class PoliceCaseDetailScreen extends StatefulWidget {
   final EvidenceUploadService? evidenceService;
   final Future<void> Function(GeoPoint point)? onOpenMap;
   final VoidCallback? onTakeAction;
+  final bool allowRecordAction;
   final DateTime? now;
 
   const PoliceCaseDetailScreen({
@@ -30,6 +31,7 @@ class PoliceCaseDetailScreen extends StatefulWidget {
     this.evidenceService,
     this.onOpenMap,
     this.onTakeAction,
+    this.allowRecordAction = true,
     this.now,
   });
 
@@ -207,7 +209,10 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
             stream: _actionsStream,
             builder: (context, snapshot) {
               final actions = snapshot.data ?? const <PoliceActionReport>[];
-              final effectiveStatus = actions.isNotEmpty
+              final baselineTime = report.lastActionAt ?? report.timestamp;
+              final hasNewerAction = actions.isNotEmpty &&
+                  actions.first.actionTakenAt.isAfter(baselineTime);
+              final effectiveStatus = hasNewerAction
                   ? actions.first.status.firestoreValue
                   : report.status;
 
@@ -335,28 +340,30 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                                     size: 18),
                                 label: const Text('Comments'),
                               ),
-                              ElevatedButton.icon(
-                                onPressed: widget.onTakeAction ??
-                                    () {
-                                      Navigator.push<bool>(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              PoliceActionFormScreen(
-                                            report: _reportWithStatus(
-                                                effectiveStatus),
-                                            actionService: widget.actionService,
-                                            evidenceService:
-                                                widget.evidenceService,
+                              if (widget.allowRecordAction)
+                                ElevatedButton.icon(
+                                  onPressed: widget.onTakeAction ??
+                                      () {
+                                        Navigator.push<bool>(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                PoliceActionFormScreen(
+                                              report: _reportWithStatus(
+                                                  effectiveStatus),
+                                              actionService:
+                                                  widget.actionService,
+                                              evidenceService:
+                                                  widget.evidenceService,
+                                            ),
                                           ),
-                                        ),
-                                      );
-                                    },
-                                icon: const Icon(
-                                    Icons.assignment_turned_in_outlined,
-                                    size: 18),
-                                label: const Text('Record Police Action'),
-                              ),
+                                        );
+                                      },
+                                  icon: const Icon(
+                                      Icons.assignment_turned_in_outlined,
+                                      size: 18),
+                                  label: const Text('Record Police Action'),
+                                ),
                             ],
                           ),
                         ],

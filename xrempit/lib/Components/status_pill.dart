@@ -22,12 +22,18 @@ class StatusPill extends StatelessWidget {
 
     final String label;
     final IconData icon;
-    if (normalizedStatus == 'solved' || normalizedStatus == 'resolved') {
+    if (normalizedStatus == 'resolved') {
+      label = 'RESOLVED';
+      icon = Icons.check_circle_outline;
+    } else if (normalizedStatus == 'solved') {
       label = 'SOLVED';
       icon = Icons.check_circle_outline;
     } else if (normalizedStatus == 'in progress') {
       label = 'IN PROGRESS';
       icon = Icons.sync;
+    } else if (normalizedStatus == 'unresolved') {
+      label = 'UNRESOLVED';
+      icon = Icons.error_outline;
     } else if (normalizedStatus == 'pending' && normalizedType == 'SOS') {
       label = 'SOS';
       icon = Icons.warning_amber_rounded;

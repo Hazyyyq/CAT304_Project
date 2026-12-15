@@ -5,8 +5,27 @@ import 'package:latlong2/latlong.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../Components/status_pill.dart';
+import '../Models/police_case_status.dart';
+import '../Police/police_triage_utils.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
+
+bool shouldDisplayPublicMapPin(Map<String, dynamic> data, {DateTime? now}) {
+  final rawGeo = data['GeoPoint'];
+  final geoPoint = rawGeo is GeoPoint ? rawGeo : null;
+  if (!hasValidGeoPoint(geoPoint)) return false;
+
+  final rawTime = data['Time'];
+  final DateTime? reportTime = rawTime is Timestamp
+      ? rawTime.toDate()
+      : (rawTime is DateTime ? rawTime : null);
+
+  return isVisibleOnPublicMap(
+    status: data['Status']?.toString(),
+    reportTime: reportTime,
+    now: now,
+  );
+}
 
 class HeatmapScreen extends StatefulWidget {
   const HeatmapScreen({super.key});
@@ -17,6 +36,8 @@ class HeatmapScreen extends StatefulWidget {
 
 class _HeatmapScreenState extends State<HeatmapScreen> {
   String? selectedReportId;
+  late final Stream<QuerySnapshot> _reportsStream =
+      firestoreDb.collection('reports').snapshots();
 
   @override
   Widget build(BuildContext context) {
@@ -24,10 +45,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
-        stream: firestoreDb
-            .collection('reports')
-            .where('Status', isEqualTo: 'Pending')
-            .snapshots(),
+        stream: _reportsStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text('Error loading map: ${snapshot.error}'));
@@ -52,10 +70,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 markers: reports
                     .map((doc) {
                       final data = doc.data() as Map<String, dynamic>? ?? {};
-                      if (data['Status'] != 'Pending') return null;
+                      if (!shouldDisplayPublicMapPin(data)) return null;
 
-                      final geoPoint = data['GeoPoint'] as GeoPoint?;
-                      if (geoPoint == null) return null;
+                      final geoPoint = data['GeoPoint'] as GeoPoint;
+                      final lastActionSummary =
+                          data['lastActionSummary']?.toString().trim() ?? '';
 
                       final point = LatLng(
                         geoPoint.latitude,
@@ -105,6 +124,15 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text('Reported: $formattedTime'),
+                                    if (lastActionSummary.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Police Update: $lastActionSummary',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 actions: [
