@@ -12,6 +12,7 @@ import 'package:xrempit/Admins/admin_case_detail.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
+import 'package:xrempit/Components/map_tile_layer.dart';
 import 'package:xrempit/Components/profile_block.dart';
 import 'package:xrempit/Components/report_block.dart';
 import 'package:xrempit/Components/report_image_preview.dart';
@@ -1135,5 +1136,16 @@ void main() {
     expect(result.detections.first.className, 'without-helmet');
     expect(result.detections.first.confidence, 0.89);
     expect(result.annotatedImageDataUrl, 'data:image/jpeg;base64,AAAA');
+  });
+
+  test('buildXRempitTileLayer omits deprecated OSM subdomains and sets package User-Agent', () {
+    final layer = buildXRempitTileLayer();
+
+    expect(layer.urlTemplate, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    expect(layer.urlTemplate!.contains('{s}'), isFalse);
+    expect(
+      layer.tileProvider.headers['User-Agent'],
+      'flutter_map (com.example.xrempit)',
+    );
   });
 }

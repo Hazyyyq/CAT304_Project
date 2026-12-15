@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../Components/map_tile_layer.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
@@ -224,10 +225,7 @@ class _AdminMapTabState extends State<AdminMapTab> {
               initialZoom: 14.5,
             ),
             children: [
-              TileLayer(
-                urlTemplate: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                subdomains: const ['a', 'b', 'c'],
-              ),
+              buildXRempitTileLayer(),
               MarkerLayer(
                 markers: visibleReports.map((report) {
                   final geoPoint = report.geoPoint!;

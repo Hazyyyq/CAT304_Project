@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../Components/map_tile_layer.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
@@ -60,10 +61,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               initialZoom: 15.5,
             ),
             children: [
-              TileLayer(
-                urlTemplate: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                subdomains: const ['a', 'b', 'c'],
-              ),
+              buildXRempitTileLayer(),
               MarkerLayer(
                 markers: reports
                     .map((doc) {
