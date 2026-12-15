@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../Components/dev_user_switcher.dart';
 import '../Components/hotspot_detail_sheet.dart';
 import '../Components/map_tile_layer.dart';
 import '../Components/proximity_alert_dialog.dart';
@@ -32,7 +34,9 @@ bool shouldDisplayPublicMapMarker(
 }
 
 class HeatmapScreen extends StatefulWidget {
-  const HeatmapScreen({super.key});
+  final bool? enableSimulateGps;
+
+  const HeatmapScreen({super.key, this.enableSimulateGps});
 
   @override
   State<HeatmapScreen> createState() => _HeatmapScreenState();
@@ -53,6 +57,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   bool _isLocating = true;
   bool _isAlertDialogOpen = false;
   String? selectedReportId;
+
+  bool get _canSimulateGps =>
+      kDebugMode &&
+      (widget.enableSimulateGps ??
+          DevUserSwitcherOverlay.isSimulateGpsEnabled(context));
 
   @override
   void initState() {
@@ -91,18 +100,25 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       }
     }
 
+    if (initialPos == null) return;
+
     final Stream<Position>? stream =
         await ProximityAlertService.getContinuousLocationStream(
       distanceFilterMeters: 25,
     );
     if (stream != null && mounted) {
-      _positionSubscription = stream.listen((Position pos) {
-        if (!mounted || _isSimulationMode) return;
-        setState(() {
-          _currentUserLocation = LatLng(pos.latitude, pos.longitude);
-          _hasLiveGpsFix = true;
-        });
-      });
+      _positionSubscription = stream.listen(
+        (Position pos) {
+          if (!mounted || _isSimulationMode) return;
+          setState(() {
+            _currentUserLocation = LatLng(pos.latitude, pos.longitude);
+            _hasLiveGpsFix = true;
+          });
+        },
+        onError: (Object error) {
+          debugPrint('GPS stream error: $error');
+        },
+      );
     }
   }
 
@@ -128,9 +144,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     if (pos == null && !_hasLiveGpsFix) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Showing default USM 10 KM zone (Tap Simulate GPS to test anywhere).',
+            _canSimulateGps
+                ? 'Showing default USM 10 KM zone (Tap Simulate GPS to test anywhere).'
+                : 'Showing default USM 10 KM zone (enable GPS for live location).',
           ),
         ),
       );
@@ -138,6 +156,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   void _toggleSimulationMode() {
+    if (!_canSimulateGps) return;
     setState(() {
       _isSimulationMode = !_isSimulationMode;
       _proximityService.resetAlertHistory();
@@ -181,12 +200,15 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         _isAlertDialogOpen = false;
         return;
       }
-      await ProximityAlertDialog.show(
-        context: context,
-        newlyEnteredHotspots: unalerted,
-        onLocateNearest: () => _mapController.move(closest.coordinates, 14.5),
-      );
-      _isAlertDialogOpen = false;
+      try {
+        await ProximityAlertDialog.show(
+          context: context,
+          newlyEnteredHotspots: unalerted,
+          onLocateNearest: () => _mapController.move(closest.coordinates, 14.5),
+        );
+      } finally {
+        _isAlertDialogOpen = false;
+      }
     });
   }
 
@@ -250,7 +272,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   initialCenter: _currentUserLocation,
                   initialZoom: 11.5,
                   onTap: (tapPosition, tappedPoint) {
-                    if (!_isSimulationMode) return;
+                    if (!_canSimulateGps || !_isSimulationMode) return;
                     setState(() {
                       _proximityService.resetAlertHistory();
                       _currentUserLocation = tappedPoint;
@@ -457,55 +479,79 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Material(
-                      elevation: 3,
-                      borderRadius: BorderRadius.circular(20),
-                      color: _isSimulationMode
-                          ? statusColors.unresolved
-                          : theme.colorScheme.surface,
-                      child: InkWell(
+                    if (_canSimulateGps) ...[
+                      const SizedBox(height: 8),
+                      Material(
+                        elevation: 3,
                         borderRadius: BorderRadius.circular(20),
-                        onTap: _toggleSimulationMode,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
-                            border: _isSimulationMode
-                                ? null
-                                : Border.all(color: statusColors.cardBorder),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.touch_app,
-                                size: 16,
-                                color: _isSimulationMode
-                                    ? Colors.white
-                                    : theme.colorScheme.onSurface,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                _isSimulationMode
-                                    ? 'Simulating (Tap Map)'
-                                    : 'Simulate GPS',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
+                        color: _isSimulationMode
+                            ? statusColors.unresolved
+                            : theme.colorScheme.surface,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: _toggleSimulationMode,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(20),
+                              border: _isSimulationMode
+                                  ? null
+                                  : Border.all(color: statusColors.cardBorder),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _isSimulationMode
+                                        ? Colors.white24
+                                        : theme.colorScheme.primary,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    'DEV',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.touch_app,
+                                  size: 16,
                                   color: _isSimulationMode
                                       ? Colors.white
                                       : theme.colorScheme.onSurface,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 5),
+                                Text(
+                                  _isSimulationMode
+                                      ? 'Simulating (Tap Map)'
+                                      : 'Simulate GPS',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _isSimulationMode
+                                        ? Colors.white
+                                        : theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

@@ -25,6 +25,7 @@ class ProximityAlertDialog extends StatefulWidget {
     return showDialog<void>(
       context: context,
       barrierDismissible: true,
+      useRootNavigator: true,
       builder: (_) => ProximityAlertDialog(
         newlyEnteredHotspots: newlyEnteredHotspots,
         onLocateNearest: onLocateNearest,
@@ -41,12 +42,11 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
 
   Timer? _countdownTimer;
   int _secondsRemaining = _autoDismissSeconds;
-  bool _hasClosed = false;
+  bool _didTriggerAction = false;
 
   @override
   void initState() {
     super.initState();
-    // Play short 0.3s radar double-beep immediately on pop-up
     playShortProximityAlarm();
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -66,13 +66,13 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
   }
 
   void _closeDialog({VoidCallback? afterClose}) {
-    if (_hasClosed) return;
-    _hasClosed = true;
     _countdownTimer?.cancel();
-    if (mounted && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
+    if (!mounted) return;
+    if (afterClose != null && !_didTriggerAction) {
+      _didTriggerAction = true;
+      afterClose();
     }
-    afterClose?.call();
+    Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   @override

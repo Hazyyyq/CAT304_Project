@@ -327,6 +327,11 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                                       builder: (_) => CommentScreen(
                                         reportId: displayId,
                                         title: displayType,
+                                        imageUrl: report.imageURL,
+                                        status: effectiveStatus,
+                                        location: report.location,
+                                        description: report.description,
+                                        reportedAt: formattedTime,
                                       ),
                                     ),
                                   );

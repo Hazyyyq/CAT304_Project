@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
@@ -257,6 +258,125 @@ class _AdminHomePageState extends State<AdminHomePage> {
                         final formattedTime = DateFormat('dd MMM yyyy · HH:mm')
                             .format(report.timestamp);
                         final expired24h = report.isOlderThan24h();
+                        final hasImage = report.imageURL.trim().isNotEmpty;
+
+                        final infoColumn = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColors.inputFill,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    report.reportId,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  report.type,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                StatusPill(
+                                  status: report.status,
+                                  type: report.type,
+                                ),
+                                if (expired24h)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: statusColors.mutedText
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '>24h',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: statusColors.mutedText,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              report.description.trim().isEmpty
+                                  ? 'No description provided'
+                                  : report.description,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                color: report.description.trim().isEmpty
+                                    ? statusColors.mutedText
+                                    : theme.colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.location_on_outlined,
+                                  size: 16,
+                                  color: statusColors.mutedText,
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: report.geoPoint != null
+                                      ? GestureDetector(
+                                          onTap: () => openMap(report.geoPoint!),
+                                          child: Text(
+                                            report.location.trim().isEmpty
+                                                ? '${report.geoPoint!.latitude.toStringAsFixed(5)}, ${report.geoPoint!.longitude.toStringAsFixed(5)} (Open Map)'
+                                                : '${report.location} (Open Map)',
+                                            style: TextStyle(
+                                              color:
+                                                  theme.colorScheme.secondary,
+                                              fontWeight: FontWeight.w600,
+                                              decoration:
+                                                  TextDecoration.underline,
+                                            ),
+                                          ),
+                                        )
+                                      : Text(
+                                          report.location.trim().isEmpty
+                                              ? 'No location'
+                                              : report.location,
+                                          style: TextStyle(
+                                            color: statusColors.mutedText,
+                                          ),
+                                        ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Reported by ${report.username} · $formattedTime',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: statusColors.mutedText,
+                              ),
+                            ),
+                          ],
+                        );
 
                         return Card(
                           margin: const EdgeInsets.symmetric(
@@ -268,131 +388,34 @@ class _AdminHomePageState extends State<AdminHomePage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
+                                if (hasImage)
+                                  LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final thumbSize =
+                                          constraints.maxWidth < 320
+                                              ? 84.0
+                                              : 124.0;
+                                      return Row(
                                         crossAxisAlignment:
-                                            WrapCrossAlignment.center,
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: statusColors.inputFill,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              report.reportId,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                              ),
+                                          Expanded(child: infoColumn),
+                                          const SizedBox(width: 12),
+                                          SizedBox(
+                                            width: thumbSize,
+                                            height: thumbSize,
+                                            child: ReportImagePreview(
+                                              url: report.imageURL,
+                                              height: thumbSize,
+                                              fit: BoxFit.cover,
                                             ),
                                           ),
-                                          Text(
-                                            report.type,
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          if (expired24h)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: statusColors.mutedText
-                                                    .withValues(alpha: 0.14),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                '>24h',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: statusColors.mutedText,
-                                                ),
-                                              ),
-                                            ),
                                         ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    StatusPill(
-                                      status: report.status,
-                                      type: report.type,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  report.description.trim().isEmpty
-                                      ? 'No description provided'
-                                      : report.description,
-                                  style: TextStyle(
-                                    fontSize: 14.5,
-                                    color: report.description.trim().isEmpty
-                                        ? statusColors.mutedText
-                                        : theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.location_on_outlined,
-                                      size: 16,
-                                      color: statusColors.mutedText,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: report.geoPoint != null
-                                          ? GestureDetector(
-                                              onTap: () =>
-                                                  openMap(report.geoPoint!),
-                                              child: Text(
-                                                report.location.trim().isEmpty
-                                                    ? '${report.geoPoint!.latitude.toStringAsFixed(5)}, ${report.geoPoint!.longitude.toStringAsFixed(5)} (Open Map)'
-                                                    : '${report.location} (Open Map)',
-                                                style: TextStyle(
-                                                  color: theme
-                                                      .colorScheme.secondary,
-                                                  fontWeight: FontWeight.w600,
-                                                  decoration:
-                                                      TextDecoration.underline,
-                                                ),
-                                              ),
-                                            )
-                                          : Text(
-                                              report.location.trim().isEmpty
-                                                  ? 'No location'
-                                                  : report.location,
-                                              style: TextStyle(
-                                                color: statusColors.mutedText,
-                                              ),
-                                            ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Reported by ${report.username} · $formattedTime',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: statusColors.mutedText,
-                                  ),
-                                ),
+                                      );
+                                    },
+                                  )
+                                else
+                                  infoColumn,
                                 const SizedBox(height: 14),
                                 Wrap(
                                   spacing: 10,
