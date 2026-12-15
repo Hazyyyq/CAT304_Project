@@ -2,12 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>XRempit needs your location to show nearby street racing hotspots and alert you within a 10 KM radius.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>XRempit monitors your proximity to active street racing hotspots within a 10 KM radius to keep you safe on the road.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Allow access to photo library</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Allow access to camera</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>your usage description here</string>
+	<string>Allow access to microphone for video evidence</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
