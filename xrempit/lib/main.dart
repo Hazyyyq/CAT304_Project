@@ -18,8 +18,10 @@ import 'Pages/report_screen.dart';
 import 'Pages/report_list_screen.dart';
 import 'Pages/heatmap_screen.dart';
 
-/// Set to `false` to disable the development user switcher menu everywhere.
-const bool kEnableDevUserSwitcher = true;
+/// Set to `false` to disable all development tools (user switcher & Simulate GPS).
+const bool kEnableDevMode = true;
+const bool kEnableDevUserSwitcher = kEnableDevMode;
+const bool kEnableDevSimulateGps = kEnableDevMode;
 
 final GlobalKey<NavigatorState> xrempitNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> xrempitMessengerKey =
@@ -57,9 +59,10 @@ class XRempitApp extends StatelessWidget {
           themeMode: mode,
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
-          builder: kEnableDevUserSwitcher
+          builder: (kEnableDevUserSwitcher || kEnableDevSimulateGps)
               ? (context, child) => DevUserSwitcherOverlay(
                     enabled: kEnableDevUserSwitcher,
+                    simulateGpsEnabled: kEnableDevSimulateGps,
                     navigatorKey: xrempitNavigatorKey,
                     messengerKey: xrempitMessengerKey,
                     child: child ?? const SizedBox.shrink(),

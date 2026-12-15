@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../Components/comment_message_tile.dart';
+import '../Components/report_image_preview.dart';
+import '../Components/status_pill.dart';
 import '../Services/comment_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -10,12 +12,22 @@ import '../Theme/app_theme.dart';
 class CommentScreen extends StatefulWidget {
   final String reportId;
   final String title;
+  final String imageUrl;
+  final String status;
+  final String location;
+  final String description;
+  final String reportedAt;
   final String? currentUserIdOverride;
 
   const CommentScreen({
     super.key,
     required this.reportId,
     required this.title,
+    this.imageUrl = '',
+    this.status = '',
+    this.location = '',
+    this.description = '',
+    this.reportedAt = '',
     this.currentUserIdOverride,
   });
 
@@ -65,6 +77,11 @@ class _CommentScreenState extends State<CommentScreen> {
     final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
     final currentUserId = _resolveCurrentUserId();
+    final showHeader = widget.imageUrl.trim().isNotEmpty ||
+        widget.status.trim().isNotEmpty ||
+        widget.location.trim().isNotEmpty ||
+        widget.description.trim().isNotEmpty ||
+        widget.reportedAt.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -78,6 +95,16 @@ class _CommentScreenState extends State<CommentScreen> {
           constraints: const BoxConstraints(maxWidth: 760),
           child: Column(
             children: [
+              if (showHeader)
+                CommentCaseHeader(
+                  reportId: widget.reportId,
+                  title: widget.title,
+                  imageUrl: widget.imageUrl,
+                  status: widget.status,
+                  location: widget.location,
+                  description: widget.description,
+                  reportedAt: widget.reportedAt,
+                ),
               Expanded(
                 child: StreamBuilder<DocumentSnapshot>(
                   stream: firestoreDb
@@ -186,6 +213,149 @@ class _CommentScreenState extends State<CommentScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class CommentCaseHeader extends StatelessWidget {
+  final String reportId;
+  final String title;
+  final String imageUrl;
+  final String status;
+  final String location;
+  final String description;
+  final String reportedAt;
+
+  const CommentCaseHeader({
+    super.key,
+    required this.reportId,
+    required this.title,
+    this.imageUrl = '',
+    this.status = '',
+    this.location = '',
+    this.description = '',
+    this.reportedAt = '',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+    final hasImage = imageUrl.trim().isNotEmpty;
+    final hasStatus = status.trim().isNotEmpty;
+    final hasDescription = description.trim().isNotEmpty;
+    final hasLocation = location.trim().isNotEmpty;
+    final hasTime = reportedAt.trim().isNotEmpty;
+
+    final infoColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: statusColors.inputFill,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                reportId,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (hasStatus) StatusPill(status: status, type: title),
+          ],
+        ),
+        if (hasDescription) ...[
+          const SizedBox(height: 6),
+          Text(
+            description.trim(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ],
+        if (hasLocation || hasTime) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(
+                hasLocation
+                    ? Icons.location_on_outlined
+                    : Icons.access_time_outlined,
+                size: 14,
+                color: statusColors.mutedText,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  [
+                    if (hasLocation) location.trim(),
+                    if (hasTime) reportedAt.trim(),
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: statusColors.mutedText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(
+          bottom: BorderSide(color: statusColors.cardBorder),
+        ),
+      ),
+      child: hasImage
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final thumbSize = constraints.maxWidth < 340 ? 78.0 : 96.0;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: infoColumn),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: thumbSize,
+                      height: thumbSize,
+                      child: ReportImagePreview(
+                        url: imageUrl,
+                        height: thumbSize,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            )
+          : infoColumn,
     );
   }
 }

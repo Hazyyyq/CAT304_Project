@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -8,6 +9,7 @@ import 'firestore_service.dart';
 
 class ReportMediaService {
   static const String refPrefix = 'report_media:';
+  static const int inlineMaxDataUrlLength = 750000;
   static const int _maxCacheEntries = 40;
   static final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
 
@@ -48,7 +50,42 @@ class ReportMediaService {
 
   static void clearCache() => _memoryCache.clear();
 
-  /// Stores large data-URI photos in `report_media/` so `reports/` stays tiny.
+  static Future<Uint8List> prepareBytesForFirestore(
+    Uint8List bytes, {
+    int maxBytes = 500000,
+  }) async {
+    if (bytes.length <= maxBytes) return bytes;
+
+    Uint8List best = bytes;
+    const widths = [960, 720, 560, 420, 320, 240];
+    for (final targetWidth in widths) {
+      try {
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: targetWidth,
+        );
+        final frame = await codec.getNextFrame();
+        final data = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        frame.image.dispose();
+        codec.dispose();
+        if (data == null) continue;
+        final encoded = data.buffer.asUint8List();
+        if (encoded.isNotEmpty && encoded.length < best.length) {
+          best = encoded;
+        }
+        if (best.length <= maxBytes) {
+          return best;
+        }
+      } catch (_) {
+        break;
+      }
+    }
+    return best;
+  }
+
+  /// Stores compact images inline as `data:image/...` and offloads oversized payloads to `report_media/`.
   Future<String> storeImageDataUrl(
     String dataUrl, {
     String reportId = '',
@@ -56,6 +93,10 @@ class ReportMediaService {
   }) async {
     final trimmed = dataUrl.trim();
     if (trimmed.isEmpty || !trimmed.startsWith('data:image/')) {
+      return trimmed;
+    }
+
+    if (trimmed.length <= inlineMaxDataUrlLength) {
       return trimmed;
     }
 
