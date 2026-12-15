@@ -69,14 +69,12 @@ void main() {
   });
 
   group('policePriorityRank', () {
-    test('orders active SOS first, then Pending, In Progress, Unresolved, Resolved', () {
-      expect(policePriorityRank('Pending', 'SOS'), 0);
-      expect(policePriorityRank('In Progress', 'SOS'), 0);
-      expect(policePriorityRank('Pending', 'Illegal Racing'), 1);
-      expect(policePriorityRank('In Progress', 'Illegal Racing'), 2);
-      expect(policePriorityRank('Unresolved', 'Illegal Racing'), 3);
-      expect(policePriorityRank('Resolved', 'SOS'), 4);
-      expect(policePriorityRank('Solved', 'Illegal Racing'), 4);
+    test('orders Pending, In Progress, Unresolved, Resolved', () {
+      expect(policePriorityRank('Pending', 'Illegal Racing'), 0);
+      expect(policePriorityRank('In Progress', 'Illegal Racing'), 1);
+      expect(policePriorityRank('Unresolved', 'Illegal Racing'), 2);
+      expect(policePriorityRank('Resolved', 'Illegal Racing'), 3);
+      expect(policePriorityRank('Solved', 'Illegal Racing'), 3);
     });
   });
 }

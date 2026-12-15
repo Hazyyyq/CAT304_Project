@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
+import '../Pages/user_profiles_screen.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -14,7 +16,14 @@ import 'admin_case_detail.dart';
 import 'admin_map_tab.dart';
 
 class AdminHomePage extends StatefulWidget {
-  const AdminHomePage({super.key});
+  final Stream<List<AdminReportItem>>? reportsStream;
+  final Widget? profileScreen;
+
+  const AdminHomePage({
+    super.key,
+    this.reportsStream,
+    this.profileScreen,
+  });
 
   @override
   State<AdminHomePage> createState() => _AdminHomePageState();
@@ -30,18 +39,30 @@ class _AdminHomePageState extends State<AdminHomePage> {
     '>24h',
   ];
 
-  final reportsRef = firestoreDb.collection('reports');
-  final commentsRef = firestoreDb.collection('comments_reports');
-  late final Stream<QuerySnapshot> _reportsStream;
+  late final Stream<List<AdminReportItem>> _reportsStream;
+  final TextEditingController _queueSearchCtrl = TextEditingController();
+  String _queueQuery = '';
   String _selectedQueueFilter = 'All Active';
 
   @override
   void initState() {
     super.initState();
-    _reportsStream = reportsRef
-        .orderBy('Time', descending: true)
-        .limit(200)
-        .snapshots();
+    _reportsStream = widget.reportsStream ??
+        firestoreDb
+            .collection('reports')
+            .orderBy('Time', descending: true)
+            .limit(200)
+            .snapshots()
+            .map(
+              (snapshot) =>
+                  snapshot.docs.map(AdminReportItem.fromFirestore).toList(),
+            );
+  }
+
+  @override
+  void dispose() {
+    _queueSearchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> openMap(GeoPoint point) async {
@@ -87,7 +108,10 @@ class _AdminHomePageState extends State<AdminHomePage> {
       context: context,
       builder: (context) {
         return StreamBuilder<DocumentSnapshot>(
-          stream: commentsRef.doc(reportId).snapshots(),
+          stream: firestoreDb
+              .collection('comments_reports')
+              .doc(reportId)
+              .snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData || !snapshot.data!.exists) {
               return AlertDialog(
@@ -155,6 +179,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
     });
 
     final filtered = activeReports.where((item) {
+      if (!matchesArchiveSearch(item, _queueQuery)) return false;
       return matchesAdminFilter(
         _selectedQueueFilter,
         item.status,
@@ -167,76 +192,61 @@ class _AdminHomePageState extends State<AdminHomePage> {
         constraints: const BoxConstraints(maxWidth: 1000),
         child: Column(
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(
-                  bottom: BorderSide(color: statusColors.cardBorder),
-                ),
-              ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: _queueFilters.map((filter) {
-                    final count = activeReports
-                        .where(
-                          (item) => matchesAdminFilter(
-                            filter,
-                            item.status,
-                            isOlderThan24h: item.isOlderThan24h(),
-                          ),
-                        )
-                        .length;
-                    final isSelected = _selectedQueueFilter == filter;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text('$filter ($count)'),
-                        selected: isSelected,
-                        selectedColor:
-                            theme.colorScheme.secondary.withValues(alpha: 0.16),
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: isSelected
-                              ? theme.colorScheme.secondary
-                              : theme.colorScheme.onSurface,
-                        ),
-                        side: BorderSide(
-                          color: isSelected
-                              ? theme.colorScheme.secondary
-                              : statusColors.cardBorder,
-                        ),
-                        onSelected: (_) {
-                          setState(() => _selectedQueueFilter = filter);
-                        },
+            ReportSearchFilterBar(
+              searchController: _queueSearchCtrl,
+              searchQuery: _queueQuery,
+              onSearchChanged: (value) {
+                setState(() => _queueQuery = value);
+              },
+              onClearSearch: () {
+                _queueSearchCtrl.clear();
+                setState(() => _queueQuery = '');
+              },
+              primaryFilters: _queueFilters.map((filter) {
+                final count = activeReports
+                    .where(
+                      (item) => matchesAdminFilter(
+                        filter,
+                        item.status,
+                        isOlderThan24h: item.isOlderThan24h(),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
+                    )
+                    .length;
+                return ReportFilterChipData(
+                  label: '$filter ($count)',
+                  selected: _selectedQueueFilter == filter,
+                  onSelected: (_) {
+                    setState(() => _selectedQueueFilter = filter);
+                  },
+                );
+              }).toList(),
             ),
             Expanded(
               child: filtered.isEmpty
                   ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.inbox_outlined,
-                            size: 46,
-                            color: statusColors.mutedText,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'No $_selectedQueueFilter reports',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.inbox_outlined,
+                              size: 46,
+                              color: statusColors.mutedText,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            Text(
+                              _queueQuery.trim().isNotEmpty
+                                  ? 'No reports match "${_queueQuery.trim()}"'
+                                  : 'No $_selectedQueueFilter reports',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
                     )
                   : ListView.builder(
@@ -440,35 +450,52 @@ class _AdminHomePageState extends State<AdminHomePage> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const XRempitBrandMark(
-                iconSize: 26,
-                fontSize: 18,
-                lightText: true,
-              ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: statusColors.radarAccent,
-                  borderRadius: BorderRadius.circular(6),
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const XRempitBrandMark(
+                  iconSize: 26,
+                  fontSize: 18,
+                  lightText: true,
                 ),
-                child: const Text(
-                  'HQ',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: statusColors.radarAccent,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    'HQ',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             const ThemeToggleButton(color: Color(0xFFF8FAFC)),
+            IconButton(
+              icon: const Icon(Icons.account_circle_outlined),
+              tooltip: 'Profile',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        widget.profileScreen ?? const UserProfilesScreen(),
+                  ),
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.logout),
               tooltip: 'Sign Out',
@@ -485,7 +512,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
           ],
           bottom: TabBar(
             isScrollable: true,
-            tabAlignment: TabAlignment.start,
+            tabAlignment: TabAlignment.center,
             indicatorColor: statusColors.radarAccent,
             labelColor: const Color(0xFFF8FAFC),
             unselectedLabelColor: const Color(0xFF94A3B8),
@@ -505,7 +532,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
             ],
           ),
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StreamBuilder<List<AdminReportItem>>(
           stream: _reportsStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -515,9 +542,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
               return const Center(child: CircularProgressIndicator());
             }
 
-            final allReports = snapshot.data!.docs
-                .map(AdminReportItem.fromFirestore)
-                .toList();
+            final allReports = snapshot.data ?? const <AdminReportItem>[];
 
             return TabBarView(
               children: [

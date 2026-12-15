@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xrempit/Components/report_image_preview.dart';
 import 'package:xrempit/Models/police_action_report.dart';
 import 'package:xrempit/Police/police_case_detail_screen.dart';
 import 'package:xrempit/Police/police_home_page.dart';
@@ -37,11 +38,11 @@ void main() {
     ),
     ReportDetails(
       docId: 'doc-2',
-      reportId: 'SOS0001',
+      reportId: 'GAT0001',
       description: 'Blocking intersection',
       location: 'USM Main Gate',
       status: 'Pending',
-      type: 'SOS',
+      type: 'Gathering',
       timestamp: DateTime(2026, 12, 13, 18, 0),
       geoPoint: const GeoPoint(5.3542, 100.3008),
       username: 'Haziq',
@@ -74,11 +75,12 @@ void main() {
     controller.add(sampleReports);
     await tester.pumpAndSettle();
 
-    expect(find.text('SOS0001'), findsOneWidget);
+    expect(find.text('SOS'), findsNothing);
+    expect(find.text('GAT0001'), findsOneWidget);
     expect(find.text('ILL0001'), findsOneWidget);
     expect(find.text('Unit en route'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('SOS0001')).dy,
+      tester.getTopLeft(find.text('GAT0001')).dy,
       lessThan(tester.getTopLeft(find.text('ILL0001')).dy),
     );
 
@@ -91,7 +93,7 @@ void main() {
     await tester.tap(find.text('Resolved (1)'));
     await tester.pumpAndSettle();
     expect(find.text('ILL0001'), findsOneWidget);
-    expect(find.text('SOS0001'), findsNothing);
+    expect(find.text('GAT0001'), findsNothing);
 
     // Back to All and search
     await tester.scrollUntilVisible(
@@ -103,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'USM');
     await tester.pumpAndSettle();
-    expect(find.text('SOS0001'), findsOneWidget);
+    expect(find.text('GAT0001'), findsOneWidget);
     expect(find.text('ILL0001'), findsNothing);
 
     // Clear search restores both
@@ -155,6 +157,9 @@ void main() {
           reportsStream: controller.stream,
           actionService: PoliceActionService(store: EmptyActionStore()),
           liveMapScreen: const Center(child: Text('MAP_STUB')),
+          profileScreen: const Scaffold(
+            body: Center(child: Text('PROFILE_STUB')),
+          ),
         ),
       ),
     );
@@ -182,5 +187,56 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.text('POLICE'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.account_circle_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('PROFILE_STUB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'renders reported image on the right side of the Police report card without 320px overflow',
+      (tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final reportWithPhoto = ReportDetails.fromMap('doc-photo', {
+      'ID': 'ILL0031',
+      'Type': 'Illegal Racing',
+      'Details': '',
+      'Location': '',
+      'Status': 'Pending',
+      'Username': 'testUsername',
+      'Time': DateTime(2026, 12, 16, 1, 4),
+      'imageURL': samplePngDataUri,
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceHomePage(
+          reportsStream: Stream.value([reportWithPhoto]),
+          actionService: PoliceActionService(store: EmptyActionStore()),
+          now: DateTime(2026, 12, 16, 2, 0),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReportImagePreview), findsOneWidget);
+    final previewCenter = tester.getCenter(find.byType(ReportImagePreview));
+    final idCenter = tester.getCenter(find.text('ILL0031'));
+    expect(previewCenter.dx, greaterThan(idCenter.dx));
+
+    final detailsCenter = tester.getCenter(find.text('Case Details'));
+    final commentsCenter = tester.getCenter(find.text('Comments'));
+    expect(commentsCenter.dy, closeTo(detailsCenter.dy, 2.0));
+    expect(commentsCenter.dx, greaterThan(detailsCenter.dx));
+    expect(tester.takeException(), isNull);
   });
 }

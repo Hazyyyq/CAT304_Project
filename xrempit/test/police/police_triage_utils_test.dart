@@ -95,8 +95,10 @@ void main() {
   });
 
   test(
-      'filterAndSortPoliceReports prioritizes active SOS, normalizes Solved under Resolved, and composes search',
+      'filterAndSortPoliceReports orders by priority, normalizes Solved under Resolved, excludes SOS filter, and composes search',
       () {
+    expect(policeFilters.contains('SOS'), isFalse);
+
     final older = DateTime(2026, 12, 13, 18, 0);
     final newer = DateTime(2026, 12, 13, 20, 0);
     final reports = [
@@ -115,15 +117,9 @@ void main() {
           location: 'George Town',
           time: older),
       makeReport(
-          id: 'SOS0001',
+          id: 'GAT0001',
           status: 'Pending',
-          type: 'SOS',
-          location: 'USM',
-          time: older),
-      makeReport(
-          id: 'SOS0002',
-          status: 'Resolved',
-          type: 'SOS',
+          type: 'Gathering',
           location: 'USM',
           time: newer),
     ];
@@ -131,14 +127,11 @@ void main() {
     final allSorted = filterAndSortPoliceReports(reports);
     expect(
       allSorted.map((r) => r.reportId).toList(),
-      ['SOS0001', 'ILL0004', 'ILL0003', 'ILL0002', 'ILL0001', 'SOS0002'],
+      ['GAT0001', 'ILL0004', 'ILL0003', 'ILL0002', 'ILL0001'],
     );
 
     final resolvedOnly = filterAndSortPoliceReports(reports, filter: 'Resolved');
-    expect(resolvedOnly.map((r) => r.reportId).toList(), ['ILL0001', 'SOS0002']);
-
-    final sosActive = filterAndSortPoliceReports(reports, filter: 'SOS');
-    expect(sosActive.map((r) => r.reportId).toList(), ['SOS0001']);
+    expect(resolvedOnly.map((r) => r.reportId).toList(), ['ILL0001']);
 
     final gelugorInProgress = filterAndSortPoliceReports(
       reports,

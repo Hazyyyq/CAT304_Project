@@ -55,18 +55,16 @@ bool isVisibleOnPublicMap({
   return effectiveNow.difference(reportTime) < const Duration(hours: 24);
 }
 
-int policePriorityRank(String? status, String? type) {
+int policePriorityRank(String? status, [String? type]) {
   final parsed = parseCaseStatus(status);
-  if (parsed.isResolved) return 4;
-  if ((type ?? '').trim().toUpperCase() == 'SOS') return 0;
   switch (parsed) {
     case CaseStatus.pending:
-      return 1;
+      return 0;
     case CaseStatus.inProgress:
-      return 2;
+      return 1;
     case CaseStatus.unresolved:
-      return 3;
+      return 2;
     case CaseStatus.resolved:
-      return 4;
+      return 3;
   }
 }

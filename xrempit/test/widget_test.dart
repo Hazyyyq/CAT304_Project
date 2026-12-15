@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 
 import 'package:xrempit/Admins/admin_archive_tab.dart';
 import 'package:xrempit/Admins/admin_case_detail.dart';
+import 'package:xrempit/Admins/admin_home.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
@@ -1226,5 +1227,122 @@ void main() {
       ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
       isFalse,
     );
+  });
+
+  testWidgets(
+      'AdminHomePage centers three section tabs, searches Live Queue, fits 320px width, and opens profile',
+      (WidgetTester tester) async {
+    final sampleReports = [
+      AdminReportItem(
+        docId: 'r1',
+        reportId: 'ILL0001',
+        type: 'Illegal Racing',
+        description: 'Convoy spotted',
+        location: 'Gelugor',
+        status: 'Pending',
+        timestamp: DateTime(2026, 12, 16, 1, 0),
+        hasServerTime: true,
+        username: 'Ali',
+      ),
+      AdminReportItem(
+        docId: 'r2',
+        reportId: 'GAT0002',
+        type: 'Gathering',
+        description: 'Loud exhaust meet',
+        location: 'Bayan Lepas',
+        status: 'In Progress',
+        timestamp: DateTime(2026, 12, 16, 1, 15),
+        hasServerTime: true,
+        username: 'Bala',
+      ),
+    ];
+
+    // Wide desktop width: HQ Map tab should sit centered horizontally.
+    tester.view.physicalSize = const Size(1024, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AdminHomePage(
+          reportsStream: Stream.value(sampleReports),
+          profileScreen: const Scaffold(body: Center(child: Text('PROFILE_STUB'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.tabAlignment, TabAlignment.center);
+    expect(find.text('Live Queue'), findsOneWidget);
+    expect(find.text('HQ Map'), findsOneWidget);
+    expect(find.text('Record Archive'), findsOneWidget);
+
+    final mapTabCenterX = tester.getCenter(find.text('HQ Map')).dx;
+    expect(mapTabCenterX, greaterThan(450));
+    expect(mapTabCenterX, lessThan(574));
+
+    // Search Live Queue by location, verify unmatched query message, and clear.
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('GAT0002'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Gelugor');
+    await tester.pumpAndSettle();
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('GAT0002'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'Nonexistent');
+    await tester.pumpAndSettle();
+    expect(find.text('No reports match "Nonexistent"'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('GAT0002'), findsOneWidget);
+
+    // Tap Profile button and verify navigation.
+    await tester.tap(find.byIcon(Icons.account_circle_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('PROFILE_STUB'), findsOneWidget);
+
+    // Pop back cleanly before testing 320px narrow mobile width.
+    Navigator.of(tester.element(find.text('PROFILE_STUB'))).pop();
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(320, 720);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ReportSubmissionDialog renders submitted image preview cleanly at 320px',
+      (WidgetTester tester) async {
+    final samplePngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+    );
+
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: ReportSubmissionDialog(
+            title: 'Report Submitted',
+            message: 'Sighting ILL0032 has been logged.',
+            previewBytes: samplePngBytes,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report Submitted'), findsOneWidget);
+    expect(find.text('Sighting ILL0032 has been logged.'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

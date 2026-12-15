@@ -6,7 +6,6 @@ import '../Services/fetch_report_service.dart';
 
 const List<String> policeFilters = [
   'All',
-  'SOS',
   'Pending',
   'In Progress',
   'Unresolved',
@@ -20,13 +19,10 @@ bool hasValidGeoPoint(GeoPoint? point) {
 bool matchesPoliceFilter(String filter, ReportDetails report) {
   final normalizedFilter = filter.trim().toLowerCase();
   final parsedStatus = parseCaseStatus(report.status);
-  final normalizedType = report.type.trim().toUpperCase();
 
   switch (normalizedFilter) {
     case 'all':
       return true;
-    case 'sos':
-      return !parsedStatus.isResolved && normalizedType == 'SOS';
     case 'pending':
       return parsedStatus == CaseStatus.pending;
     case 'in progress':

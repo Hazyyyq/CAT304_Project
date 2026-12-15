@@ -121,18 +121,17 @@ class _ReportScreenState extends State<ReportScreen> {
     debugPrint('Report submitted successfully.');
   }
 
-  void _showDialogMessage(String title, String message) {
+  void _showDialogMessage(
+    String title,
+    String message, {
+    Uint8List? previewBytes,
+  }) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
+      builder: (context) => ReportSubmissionDialog(
+        title: title,
+        message: message,
+        previewBytes: previewBytes,
       ),
     );
   }
@@ -209,6 +208,9 @@ class _ReportScreenState extends State<ReportScreen> {
         aiViolations: aiViolations,
       );
 
+      final previewBytes =
+          ReportMediaService.decodeDataImage(rawDataUrl) ?? selectedImageBytes;
+
       if (!mounted) return;
       detailsCtrl.clear();
       locCtrl.clear();
@@ -224,7 +226,11 @@ class _ReportScreenState extends State<ReportScreen> {
           '\n\nNote: Local AI server was unreachable, so AI violation scanning was skipped.',
         );
       }
-      _showDialogMessage('Report Submitted', summaryBuffer.toString());
+      _showDialogMessage(
+        'Report Submitted',
+        summaryBuffer.toString(),
+        previewBytes: previewBytes,
+      );
     } catch (e) {
       debugPrint('Error submitting report: $e');
       if (!mounted) return;
@@ -448,6 +454,64 @@ class _ReportScreenState extends State<ReportScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class ReportSubmissionDialog extends StatelessWidget {
+  final String title;
+  final String message;
+  final Uint8List? previewBytes;
+
+  const ReportSubmissionDialog({
+    super.key,
+    required this.title,
+    required this.message,
+    this.previewBytes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+    final hasImage = previewBytes != null && previewBytes!.isNotEmpty;
+
+    return AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            if (hasImage) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 200),
+                decoration: BoxDecoration(
+                  color: statusColors.inputFill,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: statusColors.cardBorder),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.memory(
+                    previewBytes!,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        ElevatedButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('OK'),
+        ),
+      ],
     );
   }
 }

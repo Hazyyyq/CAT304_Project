@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
@@ -50,7 +51,6 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
 
     final filtered = widget.reports.where((item) {
@@ -70,122 +70,67 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
 
     return Column(
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border(
-              bottom: BorderSide(color: statusColors.cardBorder),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _searchCtrl,
-                onChanged: (val) => setState(() => _query = val),
-                decoration: InputDecoration(
-                  hintText: 'Search ID, reporter, location...',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: const Icon(Icons.close, size: 18),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: _statusFilters.map((status) {
-                    final selected = _selectedStatus == status;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(status),
-                        selected: selected,
-                        selectedColor: theme.colorScheme.secondary
-                            .withValues(alpha: 0.16),
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: selected
-                              ? theme.colorScheme.secondary
-                              : theme.colorScheme.onSurface,
-                        ),
-                        side: BorderSide(
-                          color: selected
-                              ? theme.colorScheme.secondary
-                              : statusColors.cardBorder,
-                        ),
-                        onSelected: (_) {
-                          setState(() => _selectedStatus = status);
-                        },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: _categoryFilters.map((category) {
-                    final selected = _selectedCategory == category;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(category),
-                        selected: selected,
-                        selectedColor:
-                            theme.colorScheme.primary.withValues(alpha: 0.14),
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: selected
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurface,
-                        ),
-                        side: BorderSide(
-                          color: selected
-                              ? theme.colorScheme.primary
-                              : statusColors.cardBorder,
-                        ),
-                        onSelected: (_) {
-                          setState(() => _selectedCategory = category);
-                        },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
+        ReportSearchFilterBar(
+          searchController: _searchCtrl,
+          searchQuery: _query,
+          onSearchChanged: (val) => setState(() => _query = val),
+          onClearSearch: () {
+            _searchCtrl.clear();
+            setState(() => _query = '');
+          },
+          primaryFilters: _statusFilters.map((status) {
+            final count = widget.reports
+                .where(
+                  (item) =>
+                      matchesAdminFilter(
+                        status,
+                        item.status,
+                        isOlderThan24h: item.isOlderThan24h(),
+                      ) &&
+                      matchesCategoryFilter(_selectedCategory, item.type),
+                )
+                .length;
+            return ReportFilterChipData(
+              label: '$status ($count)',
+              selected: _selectedStatus == status,
+              onSelected: (_) => setState(() => _selectedStatus = status),
+            );
+          }).toList(),
+          secondaryFilters: _categoryFilters.map((category) {
+            return ReportFilterChipData(
+              label: category,
+              selected: _selectedCategory == category,
+              usePrimaryAccent: true,
+              onSelected: (_) => setState(() => _selectedCategory = category),
+            );
+          }).toList(),
         ),
         Expanded(
           child: filtered.isEmpty
               ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.folder_open_outlined,
-                        size: 46,
-                        color: statusColors.mutedText,
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'No matching archive records',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.folder_open_outlined,
+                          size: 46,
+                          color: statusColors.mutedText,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        Text(
+                          _query.trim().isNotEmpty
+                              ? 'No reports match "${_query.trim()}"'
+                              : 'No matching archive records',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : ListView.builder(
@@ -200,13 +145,13 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                     return Card(
                       margin: const EdgeInsets.symmetric(
                         horizontal: 16,
-                        vertical: 6,
+                        vertical: 7,
                       ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => widget.onInspect(item),
                         child: Padding(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(16),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -241,7 +186,7 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                                         Text(
                                           item.type,
                                           style: const TextStyle(
-                                            fontSize: 15.5,
+                                            fontSize: 16,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),

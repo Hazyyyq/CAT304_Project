@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../Components/map_tile_layer.dart';
 import '../Components/report_image_preview.dart';
+import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
@@ -155,7 +156,6 @@ class _AdminMapTabState extends State<AdminMapTab> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
 
     final visibleReports = widget.reports.where((item) {
@@ -169,54 +169,24 @@ class _AdminMapTabState extends State<AdminMapTab> {
 
     return Column(
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border(
-              bottom: BorderSide(color: statusColors.cardBorder),
-            ),
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _mapFilters.map((filter) {
-                final count = widget.reports.where((item) {
-                  if (item.geoPoint == null) return false;
-                  return matchesAdminFilter(
-                    filter,
-                    item.status,
-                    isOlderThan24h: item.isOlderThan24h(),
-                  );
-                }).length;
-                final isSelected = _selectedFilter == filter;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('$filter ($count)'),
-                    selected: isSelected,
-                    selectedColor:
-                        theme.colorScheme.secondary.withValues(alpha: 0.16),
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: isSelected
-                          ? theme.colorScheme.secondary
-                          : theme.colorScheme.onSurface,
-                    ),
-                    side: BorderSide(
-                      color: isSelected
-                          ? theme.colorScheme.secondary
-                          : statusColors.cardBorder,
-                    ),
-                    onSelected: (_) {
-                      setState(() => _selectedFilter = filter);
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
+        ReportSearchFilterBar(
+          primaryFilters: _mapFilters.map((filter) {
+            final count = widget.reports.where((item) {
+              if (item.geoPoint == null) return false;
+              return matchesAdminFilter(
+                filter,
+                item.status,
+                isOlderThan24h: item.isOlderThan24h(),
+              );
+            }).length;
+            return ReportFilterChipData(
+              label: '$filter ($count)',
+              selected: _selectedFilter == filter,
+              onSelected: (_) {
+                setState(() => _selectedFilter = filter);
+              },
+            );
+          }).toList(),
         ),
         Expanded(
           child: FlutterMap(

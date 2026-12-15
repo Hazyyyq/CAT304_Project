@@ -13,6 +13,7 @@ class ReportDetails {
   final GeoPoint? geoPoint;
   final String userId;
   final String username;
+  final String imageURL;
   final String lastActionSummary;
   final String lastActionBy;
   final String lastActionBadge;
@@ -29,6 +30,7 @@ class ReportDetails {
     this.geoPoint,
     this.userId = '',
     this.username = '',
+    this.imageURL = '',
     this.lastActionSummary = '',
     this.lastActionBy = '',
     this.lastActionBadge = '',
@@ -58,6 +60,7 @@ class ReportDetails {
       geoPoint: rawGeo is GeoPoint ? rawGeo : null,
       userId: data['UserID']?.toString() ?? '',
       username: data['Username']?.toString() ?? '',
+      imageURL: extractReportImageUrl(data),
       lastActionSummary: data['lastActionSummary']?.toString() ?? '',
       lastActionBy: data['lastActionBy']?.toString() ?? '',
       lastActionBadge: data['lastActionBadge']?.toString() ?? '',

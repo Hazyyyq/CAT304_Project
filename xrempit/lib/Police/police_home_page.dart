@@ -3,11 +3,14 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/report_image_preview.dart';
+import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
 import '../Models/police_case_status.dart';
 import '../Pages/comment_screen.dart';
 import '../Pages/heatmap_screen.dart';
+import '../Pages/user_profiles_screen.dart';
 import '../Routes/app_routes.dart';
 import '../Services/evidence_upload_service.dart';
 import '../Services/fetch_report_service.dart';
@@ -23,6 +26,7 @@ class PoliceHomePage extends StatefulWidget {
   final EvidenceUploadService? evidenceService;
   final Future<void> Function(GeoPoint point)? onOpenMap;
   final Widget? liveMapScreen;
+  final Widget? profileScreen;
   final DateTime? now;
 
   const PoliceHomePage({
@@ -32,6 +36,7 @@ class PoliceHomePage extends StatefulWidget {
     this.evidenceService,
     this.onOpenMap,
     this.liveMapScreen,
+    this.profileScreen,
     this.now,
   });
 
@@ -125,33 +130,36 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            const Flexible(
-              child: XRempitBrandMark(
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const XRempitBrandMark(
                 iconSize: 24,
                 fontSize: 17,
                 lightText: true,
               ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: statusColors.inProgress,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Text(
-                'POLICE',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColors.inProgress,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'POLICE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           IconButton(
@@ -171,6 +179,19 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
           ),
           const ThemeToggleButton(color: Color(0xFFF8FAFC)),
           IconButton(
+            icon: const Icon(Icons.account_circle_outlined),
+            tooltip: 'Profile',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      widget.profileScreen ?? const UserProfilesScreen(),
+                ),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Sign Out',
             onPressed: _handleSignOut,
@@ -179,7 +200,7 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: 1000),
           child: StreamBuilder<List<ReportDetails>>(
             stream: _reportsStream,
             builder: (context, snapshot) {
@@ -209,76 +230,28 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
 
               return Column(
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surface,
-                      border: Border(
-                        bottom: BorderSide(color: statusColors.cardBorder),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _searchCtrl,
-                          onChanged: (value) {
-                            setState(() => _searchQuery = value);
-                          },
-                          decoration: InputDecoration(
-                            hintText: 'Search ID, location, details, or user...',
-                            prefixIcon: const Icon(Icons.search, size: 20),
-                            suffixIcon: _searchQuery.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(Icons.close, size: 18),
-                                    tooltip: 'Clear search',
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      setState(() => _searchQuery = '');
-                                    },
-                                  ),
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: policeFilters.map((filter) {
-                              final count = allReports
-                                  .where((r) => matchesPoliceFilter(filter, r))
-                                  .length;
-                              final isSelected = _selectedFilter == filter;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text('$filter ($count)'),
-                                  selected: isSelected,
-                                  selectedColor: theme.colorScheme.secondary
-                                      .withValues(alpha: 0.16),
-                                  labelStyle: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? theme.colorScheme.secondary
-                                        : theme.colorScheme.onSurface,
-                                  ),
-                                  side: BorderSide(
-                                    color: isSelected
-                                        ? theme.colorScheme.secondary
-                                        : statusColors.cardBorder,
-                                  ),
-                                  onSelected: (_) {
-                                    setState(() => _selectedFilter = filter);
-                                  },
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ReportSearchFilterBar(
+                    searchController: _searchCtrl,
+                    searchQuery: _searchQuery,
+                    onSearchChanged: (value) {
+                      setState(() => _searchQuery = value);
+                    },
+                    onClearSearch: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                    primaryFilters: policeFilters.map((filter) {
+                      final count = allReports
+                          .where((r) => matchesPoliceFilter(filter, r))
+                          .length;
+                      return ReportFilterChipData(
+                        label: '$filter ($count)',
+                        selected: _selectedFilter == filter,
+                        onSelected: (_) {
+                          setState(() => _selectedFilter = filter);
+                        },
+                      );
+                    }).toList(),
                   ),
                   Expanded(
                     child: visibleReports.isEmpty
@@ -346,6 +319,158 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
     final formattedTime =
         DateFormat('dd MMM yyyy · HH:mm').format(report.timestamp);
     final validGeo = hasValidGeoPoint(report.geoPoint);
+    final hasImage = report.imageURL.trim().isNotEmpty;
+
+    final leftColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: statusColors.inputFill,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                displayId,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text(
+              displayType,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            StatusPill(status: report.status, type: report.type),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          report.description.trim().isEmpty
+              ? 'No description provided'
+              : report.description,
+          style: TextStyle(
+            fontSize: 14.5,
+            color: report.description.trim().isEmpty
+                ? statusColors.mutedText
+                : theme.colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Icon(
+              Icons.location_on_outlined,
+              size: 16,
+              color: statusColors.mutedText,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: validGeo
+                  ? GestureDetector(
+                      onTap: () => _handleOpenMap(report.geoPoint!),
+                      child: Text(
+                        report.location.trim().isEmpty
+                            ? '${report.geoPoint!.latitude.toStringAsFixed(5)}, ${report.geoPoint!.longitude.toStringAsFixed(5)} (Open Map)'
+                            : '${report.location} (Open Map)',
+                        style: TextStyle(
+                          color: theme.colorScheme.secondary,
+                          fontWeight: FontWeight.w600,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    )
+                  : Text(
+                      report.location.trim().isEmpty
+                          ? 'No GPS pin'
+                          : report.location,
+                      style: TextStyle(color: statusColors.mutedText),
+                    ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Reported by $displayUser · $formattedTime · ${_mapVisibilityBadge(report)}',
+          style: TextStyle(
+            fontSize: 12,
+            color: statusColors.mutedText,
+          ),
+        ),
+        if (report.lastActionSummary.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: statusColors.inputFill,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              report.lastActionSummary,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final actionButtons = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PoliceCaseDetailScreen(
+                    report: report,
+                    actionService: widget.actionService,
+                    evidenceService: widget.evidenceService,
+                    onOpenMap: widget.onOpenMap,
+                    now: widget.now,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.fact_check_outlined, size: 18),
+            label: const Text('Case Details'),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CommentScreen(
+                    reportId: displayId,
+                    title: displayType,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.comment_outlined, size: 18),
+            label: const Text('Comments'),
+          ),
+        ],
+      ),
+    );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
@@ -354,147 +479,32 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColors.inputFill,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    displayId,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text(
-                  displayType,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                StatusPill(status: report.status, type: report.type),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              report.description.trim().isEmpty
-                  ? 'No description provided'
-                  : report.description,
-              style: TextStyle(
-                fontSize: 14.5,
-                color: report.description.trim().isEmpty
-                    ? statusColors.mutedText
-                    : theme.colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Icon(
-                  Icons.location_on_outlined,
-                  size: 16,
-                  color: statusColors.mutedText,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: validGeo
-                      ? GestureDetector(
-                          onTap: () => _handleOpenMap(report.geoPoint!),
-                          child: Text(
-                            report.location.trim().isEmpty
-                                ? '${report.geoPoint!.latitude.toStringAsFixed(5)}, ${report.geoPoint!.longitude.toStringAsFixed(5)} (Open Map)'
-                                : '${report.location} (Open Map)',
-                            style: TextStyle(
-                              color: theme.colorScheme.secondary,
-                              fontWeight: FontWeight.w600,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        )
-                      : Text(
-                          report.location.trim().isEmpty
-                              ? 'No GPS pin'
-                              : report.location,
-                          style: TextStyle(color: statusColors.mutedText),
+            if (hasImage)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final thumbSize = constraints.maxWidth < 320 ? 84.0 : 124.0;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: leftColumn),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: thumbSize,
+                        height: thumbSize,
+                        child: ReportImagePreview(
+                          url: report.imageURL,
+                          height: thumbSize,
+                          fit: BoxFit.cover,
                         ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Reported by $displayUser · $formattedTime · ${_mapVisibilityBadge(report)}',
-              style: TextStyle(
-                fontSize: 12,
-                color: statusColors.mutedText,
-              ),
-            ),
-            if (report.lastActionSummary.trim().isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: statusColors.inputFill,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  report.lastActionSummary,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-            ],
+                      ),
+                    ],
+                  );
+                },
+              )
+            else
+              leftColumn,
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PoliceCaseDetailScreen(
-                          report: report,
-                          actionService: widget.actionService,
-                          evidenceService: widget.evidenceService,
-                          onOpenMap: widget.onOpenMap,
-                          now: widget.now,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.fact_check_outlined, size: 18),
-                  label: const Text('Case Details'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CommentScreen(
-                          reportId: displayId,
-                          title: displayType,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.comment_outlined, size: 18),
-                  label: const Text('Comments'),
-                ),
-              ],
-            ),
+            actionButtons,
           ],
         ),
       ),

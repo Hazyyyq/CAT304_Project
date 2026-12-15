@@ -132,34 +132,38 @@ class _ReportImagePreviewState extends State<ReportImagePreview> {
             previewImage,
             if (widget.expandable)
               Positioned(
-                right: 8,
-                bottom: 8,
+                right: 6,
+                bottom: 6,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
+                  padding: widget.height >= 140
+                      ? const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        )
+                      : const EdgeInsets.all(5),
                   decoration: BoxDecoration(
                     color: Colors.black54,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.zoom_in_rounded,
                         size: 14,
                         color: Colors.white,
                       ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Tap to zoom',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                      if (widget.height >= 140) ...[
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Tap to zoom',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -317,10 +321,14 @@ class _ImageFallback extends StatelessWidget {
         color: statusColors.inputFill,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
-      child: Center(
-        child: Text(
-          'Unable to load image preview.',
-          style: TextStyle(color: statusColors.mutedText),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Center(
+          child: Text(
+            'Unable to load image preview.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11.5, color: statusColors.mutedText),
+          ),
         ),
       ),
     );

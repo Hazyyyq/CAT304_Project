@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
 import '../Components/profile_block.dart';
+import '../Models/user_role.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -45,6 +46,29 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                 final data =
                     snapshot.data!.data() as Map<String, dynamic>? ?? {};
                 final userInfo = UserProfileDetails.fromMap(data);
+                final parsedRole = parseUserRole(userInfo.role);
+                final isPolice = parsedRole == UserRole.police;
+                final isAdmin = parsedRole == UserRole.admin;
+                final avatarIcon = isAdmin
+                    ? Icons.admin_panel_settings_outlined
+                    : isPolice
+                        ? Icons.local_police_outlined
+                        : Icons.person_outline;
+                final avatarColor = isAdmin
+                    ? theme.colorScheme.primary
+                    : isPolice
+                        ? statusColors.inProgress
+                        : theme.colorScheme.secondary;
+                final fallbackTitle = isAdmin
+                    ? 'Admin HQ'
+                    : isPolice
+                        ? 'Police Officer'
+                        : 'Civilian Reporter';
+                final roleLabel = isAdmin
+                    ? 'Admin HQ'
+                    : isPolice
+                        ? 'Police Officer'
+                        : 'Civilian';
                 final createdDate = DateTime.tryParse(userInfo.timeCreated);
                 final formattedTimestamp = createdDate != null
                     ? DateFormat('dd/MM/yyyy \'at\' HH:mm:ss')
@@ -60,19 +84,19 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                         children: [
                           CircleAvatar(
                             radius: 42,
-                            backgroundColor: theme.colorScheme.secondary
-                                .withValues(alpha: 0.14),
+                            backgroundColor:
+                                avatarColor.withValues(alpha: 0.14),
                             child: Icon(
-                              Icons.person_outline,
+                              avatarIcon,
                               size: 46,
-                              color: theme.colorScheme.secondary,
+                              color: avatarColor,
                             ),
                           ),
                           const SizedBox(height: 12),
                           Text(
                             userInfo.username.isNotEmpty
                                 ? userInfo.username
-                                : 'Civilian Reporter',
+                                : fallbackTitle,
                             style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
@@ -85,18 +109,41 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                             typeDetails: 'name',
                             isEditable: true,
                           ),
-                          ProfileBlock(
-                            text: 'Course',
-                            detailsText: userInfo.course,
-                            typeDetails: 'course',
-                            isEditable: true,
-                          ),
-                          ProfileBlock(
-                            text: 'Emergency Contact',
-                            detailsText: userInfo.emergencyContact,
-                            typeDetails: 'emergency_contact',
-                            isEditable: true,
-                          ),
+                          if (isAdmin || isPolice)
+                            ProfileBlock(
+                              text: 'Role',
+                              detailsText: roleLabel,
+                              typeDetails: 'role',
+                              isEditable: false,
+                            ),
+                          if (isPolice) ...[
+                            ProfileBlock(
+                              text: 'Badge Number',
+                              detailsText: userInfo.badgeNumber,
+                              typeDetails: 'badgeNumber',
+                              isEditable: false,
+                            ),
+                            ProfileBlock(
+                              text: 'Police Station / Unit',
+                              detailsText: userInfo.station,
+                              typeDetails: 'station',
+                              isEditable: false,
+                            ),
+                          ],
+                          if (!isAdmin && !isPolice) ...[
+                            ProfileBlock(
+                              text: 'Course',
+                              detailsText: userInfo.course,
+                              typeDetails: 'course',
+                              isEditable: true,
+                            ),
+                            ProfileBlock(
+                              text: 'Emergency Contact',
+                              detailsText: userInfo.emergencyContact,
+                              typeDetails: 'emergency_contact',
+                              isEditable: true,
+                            ),
+                          ],
                           ProfileBlock(
                             text: 'Email',
                             detailsText: userInfo.email,
