@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'fetch_report_service.dart';
+
 /// Represents a nearby active street racing / incident hotspot within range.
 class NearbyHotspot {
   final String docId;
@@ -123,8 +125,8 @@ class ProximityAlertService {
       if (data == null) continue;
 
       final String status = (data['Status'] ?? '').toString();
-      // Only active/unresolved incidents should trigger public proximity alerts
-      if (status == 'Solved' || status == 'Resolved') continue;
+      // Only active public map incidents (Pending / In Progress) trigger proximity alerts.
+      if (!isPublicMapVisibleStatus(status)) continue;
 
       final Timestamp? timestamp = data['Time'] as Timestamp?;
       if (!isWithin24Hours(timestamp)) continue;

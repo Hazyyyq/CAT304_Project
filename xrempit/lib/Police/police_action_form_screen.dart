@@ -294,7 +294,7 @@ class _PoliceActionFormScreenState extends State<PoliceActionFormScreen> {
                     style: TextStyle(
                       fontSize: 12.5,
                       color: _selectedStatus == CaseStatus.resolved
-                          ? statusColors.sos
+                          ? theme.colorScheme.primary
                           : statusColors.mutedText,
                     ),
                   ),

@@ -6,6 +6,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../Services/proximity_alert_service.dart';
+import '../Theme/app_theme.dart';
+import 'report_image_preview.dart';
+import 'status_pill.dart';
 
 class HotspotDetailSheet extends StatelessWidget {
   final String reportId;
@@ -16,6 +19,7 @@ class HotspotDetailSheet extends StatelessWidget {
   final LatLng coordinates;
   final double distanceKm;
   final Timestamp? timestamp;
+  final String imageUrl;
 
   const HotspotDetailSheet({
     super.key,
@@ -27,6 +31,7 @@ class HotspotDetailSheet extends StatelessWidget {
     required this.coordinates,
     required this.distanceKm,
     this.timestamp,
+    this.imageUrl = '',
   });
 
   static Color colorForType(String type) {
@@ -84,6 +89,7 @@ class HotspotDetailSheet extends StatelessWidget {
     required LatLng coordinates,
     required double distanceKm,
     Timestamp? timestamp,
+    String imageUrl = '',
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -100,6 +106,7 @@ class HotspotDetailSheet extends StatelessWidget {
         coordinates: coordinates,
         distanceKm: distanceKm,
         timestamp: timestamp,
+        imageUrl: imageUrl,
       ),
     );
   }
@@ -119,6 +126,8 @@ class HotspotDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
     final Color themeColor = colorForType(type);
     final bool inZone =
         distanceKm <= ProximityAlertService.defaultAlertRadiusKm;
@@ -127,7 +136,7 @@ class HotspotDetailSheet extends StatelessWidget {
         : 'Just now';
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -138,7 +147,7 @@ class HotspotDetailSheet extends StatelessWidget {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: statusColors.cardBorder,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -175,40 +184,36 @@ class HotspotDetailSheet extends StatelessWidget {
                     ],
                   ),
                 ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '#$reportId',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                StatusPill(status: status, type: type),
               ],
             ),
+            if (imageUrl.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ReportImagePreview(
+                url: imageUrl,
+                height: 150,
+              ),
+            ],
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: inZone ? Colors.red.shade50 : Colors.blueGrey.shade50,
+                color: (inZone ? theme.colorScheme.primary : statusColors.inProgress)
+                    .withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color:
-                      inZone ? Colors.red.shade200 : Colors.blueGrey.shade200,
+                      (inZone ? theme.colorScheme.primary : statusColors.inProgress)
+                          .withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
                 children: [
                   Icon(
                     inZone ? Icons.warning_amber_rounded : Icons.near_me,
-                    color: inZone ? Colors.red.shade700 : Colors.blueGrey,
+                    color:
+                        inZone ? theme.colorScheme.primary : statusColors.inProgress,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
@@ -221,8 +226,8 @@ class HotspotDetailSheet extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                         color: inZone
-                            ? Colors.red.shade800
-                            : Colors.blueGrey.shade800,
+                            ? theme.colorScheme.primary
+                            : statusColors.inProgress,
                       ),
                     ),
                   ),
@@ -233,8 +238,8 @@ class HotspotDetailSheet extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.location_on_outlined,
-                    size: 18, color: Colors.black54),
+                Icon(Icons.location_on_outlined,
+                    size: 18, color: statusColors.mutedText),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -247,12 +252,15 @@ class HotspotDetailSheet extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(Icons.access_time, size: 18, color: Colors.black54),
+                Icon(Icons.access_time, size: 18, color: statusColors.mutedText),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '$formattedTime | Status: $status',
-                    style: const TextStyle(fontSize: 13, color: Colors.black54),
+                    '#$reportId · $formattedTime',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: statusColors.mutedText,
+                    ),
                   ),
                 ),
               ],
@@ -263,7 +271,7 @@ class HotspotDetailSheet extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
+                  color: statusColors.inputFill,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(details, style: const TextStyle(fontSize: 13.5)),
@@ -283,7 +291,7 @@ class HotspotDetailSheet extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.black87,
+                      backgroundColor: statusColors.chromeNavy,
                       foregroundColor: Colors.white,
                     ),
                     onPressed: () => Navigator.pop(context),

@@ -3,34 +3,46 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
 
 Future<Position?> getCurrentLocation() async {
-  bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-  if (!serviceEnabled) {
-    debugPrint("Location services are disabled.");
-    return null;
-  }
-
-  LocationPermission permission = await Geolocator.checkPermission();
-  if (permission == LocationPermission.denied) {
-    permission = await Geolocator.requestPermission();
-    if (permission == LocationPermission.denied) {
-      debugPrint("Location permission denied.");
+  try {
+    final bool serviceEnabled = await Geolocator.isLocationServiceEnabled()
+        .timeout(const Duration(seconds: 3));
+    if (!serviceEnabled) {
+      debugPrint("Location services are disabled.");
       return null;
     }
-  }
 
-  if (permission == LocationPermission.deniedForever) {
-    debugPrint("Location permission permanently denied.");
-    return null;
-  }
+    LocationPermission permission = await Geolocator.checkPermission()
+        .timeout(const Duration(seconds: 3));
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission()
+          .timeout(const Duration(seconds: 8));
+      if (permission == LocationPermission.denied) {
+        debugPrint("Location permission denied.");
+        return null;
+      }
+    }
 
-  try {
+    if (permission == LocationPermission.deniedForever) {
+      debugPrint("Location permission permanently denied.");
+      return null;
+    }
+
     return await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 5),
       ),
-    );
+    ).timeout(const Duration(seconds: 6));
   } catch (e) {
     debugPrint("Error getting current position: $e");
+    if (!kIsWeb) {
+      try {
+        return await Geolocator.getLastKnownPosition()
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {
+        return null;
+      }
+    }
     return null;
   }
 }

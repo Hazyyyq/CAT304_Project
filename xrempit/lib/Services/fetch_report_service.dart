@@ -133,7 +133,7 @@ class AdminReportItem {
       parsedTime = rawTime;
     }
 
-    final rawUpdated = data['updatedAt'];
+    final rawUpdated = data['updatedAt'] ?? data['lastActionAt'];
     DateTime? parsedUpdated;
     if (rawUpdated is Timestamp) {
       parsedUpdated = rawUpdated.toDate();
@@ -151,6 +151,23 @@ class AdminReportItem {
 
     final imageURL = extractReportImageUrl(data);
     final rawEvidence = data['evidenceURL'] ?? data['EvidenceURL'];
+
+    final explicitOfficer = data['assignedOfficer']?.toString().trim() ?? '';
+    final lastBy = data['lastActionBy']?.toString().trim() ?? '';
+    final lastBadge = data['lastActionBadge']?.toString().trim() ?? '';
+    final resolvedOfficer = explicitOfficer.isNotEmpty
+        ? explicitOfficer
+        : (lastBy.isNotEmpty && lastBadge.isNotEmpty
+            ? '$lastBy ($lastBadge)'
+            : lastBy);
+
+    final explicitNote = data['officerNote']?.toString().trim() ?? '';
+    final lastSummary = data['lastActionSummary']?.toString().trim() ?? '';
+    final resolvedNote = explicitNote.isNotEmpty ? explicitNote : lastSummary;
+
+    final explicitUpdatedBy = data['updatedBy']?.toString().trim() ?? '';
+    final resolvedUpdatedBy =
+        explicitUpdatedBy.isNotEmpty ? explicitUpdatedBy : lastBy;
 
     return AdminReportItem(
       docId: docId,
@@ -170,11 +187,11 @@ class AdminReportItem {
       username: data['Username']?.toString() ?? 'Unknown',
       imageURL: imageURL,
       aiViolations: violations,
-      assignedOfficer: data['assignedOfficer']?.toString().trim() ?? '',
-      officerNote: data['officerNote']?.toString().trim() ?? '',
+      assignedOfficer: resolvedOfficer,
+      officerNote: resolvedNote,
       evidenceURL: rawEvidence?.toString().trim() ?? '',
       updatedAt: parsedUpdated,
-      updatedBy: data['updatedBy']?.toString().trim() ?? '',
+      updatedBy: resolvedUpdatedBy,
     );
   }
 }

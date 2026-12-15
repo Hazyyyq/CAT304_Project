@@ -13,6 +13,7 @@ import '../Services/fetch_profile_service.dart';
 import '../Services/type_report_counter_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/media_upload_service.dart';
+import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
 import 'camera_screen.dart';
 
@@ -37,14 +38,22 @@ class _ReportScreenState extends State<ReportScreen> {
   final TextEditingController locCtrl = TextEditingController();
 
   final MediaUploadService _mediaService = MediaUploadService();
-  final AiDetectionService _aiService = AiDetectionService();
+  final AiDetectionService _aiService = AiDetectionService(
+    timeout: const Duration(seconds: 4),
+  );
+  final ReportMediaService _reportMediaService = ReportMediaService();
   Uint8List? selectedImageBytes;
   String? selectedImageName;
 
   bool isLoading = false;
 
   Future<void> _pickFromGallery() async {
-    final result = await _mediaService.pickImage(ImageSource.gallery);
+    final result = await _mediaService.pickImage(
+      ImageSource.gallery,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 70,
+    );
     if (result != null && mounted) {
       setState(() {
         selectedImageBytes = result.bytes;
@@ -81,21 +90,25 @@ class _ReportScreenState extends State<ReportScreen> {
     String details,
     String location,
     String reportId, {
+    GeoPoint? geoPoint,
     String imageURL = '',
     List<String> aiViolations = const [],
   }) async {
-    final locDetails = await getCurrentLocation();
-    debugPrint('Location fetched: $locDetails');
-
-    final GeoPoint geoPoint = locDetails != null
-        ? GeoPoint(locDetails.latitude, locDetails.longitude)
-        : const GeoPoint(0, 0);
+    final GeoPoint resolvedGeoPoint;
+    if (geoPoint != null) {
+      resolvedGeoPoint = geoPoint;
+    } else {
+      final locDetails = await getCurrentLocation();
+      resolvedGeoPoint = locDetails != null
+          ? GeoPoint(locDetails.latitude, locDetails.longitude)
+          : const GeoPoint(0, 0);
+    }
 
     await firestoreDb.collection('reports').add({
       'Details': details,
       'ID': reportId,
       'Location': location,
-      'GeoPoint': geoPoint,
+      'GeoPoint': resolvedGeoPoint,
       'Status': 'Pending',
       'Time': FieldValue.serverTimestamp(),
       'Type': type,
@@ -103,7 +116,7 @@ class _ReportScreenState extends State<ReportScreen> {
       'UserID': userId,
       if (imageURL.isNotEmpty) 'imageURL': imageURL,
       if (aiViolations.isNotEmpty) 'aiViolations': aiViolations,
-    });
+    }).timeout(const Duration(seconds: 12));
 
     debugPrint('Report submitted successfully.');
   }
@@ -138,29 +151,51 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() => isLoading = true);
 
     try {
-      String imageURL = '';
+      String rawDataUrl = '';
       List<String> aiViolations = const [];
       bool aiOffline = false;
 
-      if (selectedImageBytes != null) {
+      Future<void> processImage() async {
+        if (selectedImageBytes == null) return;
         try {
           final aiResult =
               await _aiService.analyzeImageBytes(selectedImageBytes!);
-          imageURL = aiResult.annotatedImageDataUrl;
+          rawDataUrl = aiResult.annotatedImageDataUrl;
           aiViolations = aiResult.violations;
         } catch (e) {
           debugPrint('AI scan skipped (server offline or error): $e');
           aiOffline = true;
           if (selectedImageBytes!.length <= 450000) {
-            imageURL = AiDetectionService.encodeBytesAsDataUrl(
+            rawDataUrl = AiDetectionService.encodeBytesAsDataUrl(
               selectedImageBytes!,
             );
           }
         }
       }
 
-      final userInfo = await fetchUserInfo(user.uid);
-      final reportId = await generateCustomReportId(category);
+      final userInfoFuture = fetchUserInfo(user.uid);
+      final locationFuture = getCurrentLocation();
+      final reportIdFuture = generateCustomReportId(category);
+      await Future.wait([
+        processImage(),
+        userInfoFuture,
+        locationFuture,
+        reportIdFuture,
+      ], eagerError: true);
+
+      final userInfo = await userInfoFuture;
+      final locDetails = await locationFuture;
+      final reportId = await reportIdFuture;
+      final geoPoint = locDetails != null
+          ? GeoPoint(locDetails.latitude, locDetails.longitude)
+          : const GeoPoint(0, 0);
+
+      final imageURL = rawDataUrl.isNotEmpty
+          ? await _reportMediaService.storeImageDataUrl(
+              rawDataUrl,
+              reportId: reportId,
+            )
+          : '';
 
       await addReport(
         userInfo.username,
@@ -169,6 +204,7 @@ class _ReportScreenState extends State<ReportScreen> {
         details,
         location,
         reportId,
+        geoPoint: geoPoint,
         imageURL: imageURL,
         aiViolations: aiViolations,
       );

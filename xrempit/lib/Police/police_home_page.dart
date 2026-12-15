@@ -69,6 +69,7 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
     return firestoreDb
         .collection('reports')
         .orderBy('Time', descending: true)
+        .limit(200)
         .snapshots()
         .map(
           (snapshot) =>
@@ -188,7 +189,7 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                     padding: const EdgeInsets.all(24),
                     child: Text(
                       'Failed to load reports. Please check your connection.',
-                      style: TextStyle(color: statusColors.sos),
+                      style: TextStyle(color: theme.colorScheme.error),
                       textAlign: TextAlign.center,
                     ),
                   ),

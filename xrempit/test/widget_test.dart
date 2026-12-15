@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:latlong2/latlong.dart';
 import 'package:xrempit/Admins/admin_archive_tab.dart';
 import 'package:xrempit/Admins/admin_case_detail.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
+import 'package:xrempit/Components/hotspot_detail_sheet.dart';
 import 'package:xrempit/Components/map_tile_layer.dart';
 import 'package:xrempit/Components/profile_block.dart';
 import 'package:xrempit/Components/report_block.dart';
@@ -27,6 +29,7 @@ import 'package:xrempit/Services/admin_audit_service.dart';
 import 'package:xrempit/Services/ai_detection_service.dart';
 import 'package:xrempit/Services/comment_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
+import 'package:xrempit/Services/report_media_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
 import 'package:xrempit/main.dart';
 
@@ -1146,6 +1149,112 @@ void main() {
     expect(
       layer.tileProvider.headers['User-Agent'],
       'flutter_map (com.example.xrempit)',
+    );
+  });
+
+  test('AdminReportItem bridges Police lastAction summary fields', () {
+    final ts = Timestamp.fromDate(DateTime(2026, 12, 15, 21, 0));
+    final item = AdminReportItem.fromMap('doc-police', {
+      'ID': 'ILL0010',
+      'Type': 'Illegal Racing',
+      'Status': 'Resolved',
+      'lastActionBy': 'Insp. Johan',
+      'lastActionBadge': 'PDRM-1042',
+      'lastActionSummary': 'Roadblock cleared 4 motorcycles',
+      'lastActionAt': ts,
+    });
+
+    expect(item.isSolved, isTrue);
+    expect(item.assignedOfficer, 'Insp. Johan (PDRM-1042)');
+    expect(item.officerNote, 'Roadblock cleared 4 motorcycles');
+    expect(item.updatedAt, ts.toDate());
+    expect(item.updatedBy, 'Insp. Johan');
+  });
+
+  testWidgets('HotspotDetailSheet renders incident photo, distance, and fits 320px width',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: const Scaffold(
+          body: HotspotDetailSheet(
+            reportId: 'ILL0008',
+            type: 'Illegal Racing',
+            details: 'Group gathered near highway',
+            locationName: 'Gelugor',
+            status: 'In Progress',
+            coordinates: LatLng(5.3542, 100.3008),
+            distanceKm: 3.2,
+            imageUrl: samplePngDataUri,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.textContaining('WITHIN 10 KM ALERT ZONE'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ReportImagePreview updates cached memory bytes when url changes',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: samplePngDataUri),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: 'invalid-url'),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Unable to load image preview.'), findsOneWidget);
+  });
+
+  test('ReportMediaService parses media refs and decodes data URIs', () {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    expect(ReportMediaService.isMediaRef('report_media:abc123'), isTrue);
+    expect(ReportMediaService.isMediaRef('https://example.com/a.jpg'), isFalse);
+    expect(
+      ReportMediaService.extractMediaDocId(' report_media:abc123 '),
+      'abc123',
+    );
+    expect(ReportMediaService.extractMediaDocId('report_media:'), isNull);
+    expect(ReportMediaService.decodeDataImage(samplePngDataUri), isNotNull);
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('report_media:abc123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('evidence:ev123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
+      isFalse,
     );
   });
 }

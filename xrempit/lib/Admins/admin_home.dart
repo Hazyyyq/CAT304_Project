@@ -32,7 +32,17 @@ class _AdminHomePageState extends State<AdminHomePage> {
 
   final reportsRef = firestoreDb.collection('reports');
   final commentsRef = firestoreDb.collection('comments_reports');
+  late final Stream<QuerySnapshot> _reportsStream;
   String _selectedQueueFilter = 'All Active';
+
+  @override
+  void initState() {
+    super.initState();
+    _reportsStream = reportsRef
+        .orderBy('Time', descending: true)
+        .limit(200)
+        .snapshots();
+  }
 
   Future<void> openMap(GeoPoint point) async {
     final url =
@@ -496,7 +506,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
           ),
         ),
         body: StreamBuilder<QuerySnapshot>(
-          stream: reportsRef.orderBy('Time', descending: true).snapshots(),
+          stream: _reportsStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return Center(child: Text('Error: ${snapshot.error}'));
