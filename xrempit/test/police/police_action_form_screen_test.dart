@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xrempit/Models/police_action_report.dart';
 import 'package:xrempit/Models/police_case_status.dart';
+import 'package:xrempit/Pages/camera_screen.dart';
 import 'package:xrempit/Police/police_action_form_screen.dart';
 import 'package:xrempit/Services/evidence_upload_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
@@ -229,5 +231,30 @@ void main() {
     expect(find.text('Bayan Lepas'), findsOneWidget);
     expect(find.text('Patrol unit investigating location.'), findsOneWidget);
     expect(find.text('proof.jpg'), findsOneWidget);
+  });
+
+  testWidgets('Take Photo opens CameraService instead of file picker',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceActionFormScreen(
+          report: sampleReport,
+          actionService: PoliceActionService(store: RecordingActionStore()),
+          evidenceService: EvidenceUploadService(store: RecordingEvidenceStore()),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Take Photo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final cameraFinder = find.byType(CameraService);
+    expect(cameraFinder, findsOneWidget);
+    expect(
+      tester.widget<CameraService>(cameraFinder).resolution,
+      ResolutionPreset.medium,
+    );
   });
 }
