@@ -22,7 +22,7 @@ class StatusPill extends StatelessWidget {
     final String label;
     final IconData icon;
     if (normalizedStatus == 'solved' || normalizedStatus == 'resolved') {
-      label = 'SOLVED';
+      label = 'RESOLVED';
       icon = Icons.check_circle_outline;
     } else if (normalizedStatus == 'in progress') {
       label = 'IN PROGRESS';

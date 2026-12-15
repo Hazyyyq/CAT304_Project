@@ -31,7 +31,7 @@ Future<String> generateCustomReportId(String category) async {
       final String formattedId = "$prefix${newCount.toString().padLeft(4, '0')}";
 
       return formattedId;
-    });
+    }).timeout(const Duration(seconds: 12));
   } catch (e) {
     debugPrint("Transaction failed: $e");
     throw Exception("Failed to generate report ID: $e");

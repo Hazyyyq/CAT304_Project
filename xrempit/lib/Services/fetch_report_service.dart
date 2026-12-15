@@ -13,6 +13,11 @@ class ReportDetails {
   final GeoPoint? geoPoint;
   final String userId;
   final String username;
+  final String imageURL;
+  final String lastActionSummary;
+  final String lastActionBy;
+  final String lastActionBadge;
+  final DateTime? lastActionAt;
 
   ReportDetails({
     required this.docId,
@@ -25,22 +30,47 @@ class ReportDetails {
     this.geoPoint,
     this.userId = '',
     this.username = '',
+    this.imageURL = '',
+    this.lastActionSummary = '',
+    this.lastActionBy = '',
+    this.lastActionBadge = '',
+    this.lastActionAt,
   });
 
-  factory ReportDetails.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>? ?? {};
+  factory ReportDetails.fromMap(String docId, Map<String, dynamic> data) {
+    final rawTime = data['Time'];
+    final DateTime parsedTime = rawTime is Timestamp
+        ? rawTime.toDate()
+        : (rawTime is DateTime ? rawTime : DateTime.now());
+
+    final rawActionAt = data['lastActionAt'];
+    final DateTime? parsedActionAt = rawActionAt is Timestamp
+        ? rawActionAt.toDate()
+        : (rawActionAt is DateTime ? rawActionAt : null);
+
+    final rawGeo = data['GeoPoint'];
     return ReportDetails(
-      docId: doc.id,
-      reportId: data['ID'] ?? '',
-      description: data['Details'] ?? '',
-      location: data['Location'] ?? '',
-      status: data['Status'] ?? '',
-      type: data['Type'] ?? '',
-      timestamp: (data['Time'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      geoPoint: data['GeoPoint'] as GeoPoint?,
-      userId: data['UserID'] ?? '',
-      username: data['Username'] ?? '',
+      docId: docId,
+      reportId: data['ID']?.toString() ?? '',
+      description: data['Details']?.toString() ?? '',
+      location: data['Location']?.toString() ?? '',
+      status: data['Status']?.toString() ?? '',
+      type: data['Type']?.toString() ?? '',
+      timestamp: parsedTime,
+      geoPoint: rawGeo is GeoPoint ? rawGeo : null,
+      userId: data['UserID']?.toString() ?? '',
+      username: data['Username']?.toString() ?? '',
+      imageURL: extractReportImageUrl(data),
+      lastActionSummary: data['lastActionSummary']?.toString() ?? '',
+      lastActionBy: data['lastActionBy']?.toString() ?? '',
+      lastActionBadge: data['lastActionBadge']?.toString() ?? '',
+      lastActionAt: parsedActionAt,
     );
+  }
+
+  factory ReportDetails.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? const {};
+    return ReportDetails.fromMap(doc.id, data);
   }
 }
 
@@ -106,7 +136,7 @@ class AdminReportItem {
       parsedTime = rawTime;
     }
 
-    final rawUpdated = data['updatedAt'];
+    final rawUpdated = data['updatedAt'] ?? data['lastActionAt'];
     DateTime? parsedUpdated;
     if (rawUpdated is Timestamp) {
       parsedUpdated = rawUpdated.toDate();
@@ -124,6 +154,23 @@ class AdminReportItem {
 
     final imageURL = extractReportImageUrl(data);
     final rawEvidence = data['evidenceURL'] ?? data['EvidenceURL'];
+
+    final explicitOfficer = data['assignedOfficer']?.toString().trim() ?? '';
+    final lastBy = data['lastActionBy']?.toString().trim() ?? '';
+    final lastBadge = data['lastActionBadge']?.toString().trim() ?? '';
+    final resolvedOfficer = explicitOfficer.isNotEmpty
+        ? explicitOfficer
+        : (lastBy.isNotEmpty && lastBadge.isNotEmpty
+            ? '$lastBy ($lastBadge)'
+            : lastBy);
+
+    final explicitNote = data['officerNote']?.toString().trim() ?? '';
+    final lastSummary = data['lastActionSummary']?.toString().trim() ?? '';
+    final resolvedNote = explicitNote.isNotEmpty ? explicitNote : lastSummary;
+
+    final explicitUpdatedBy = data['updatedBy']?.toString().trim() ?? '';
+    final resolvedUpdatedBy =
+        explicitUpdatedBy.isNotEmpty ? explicitUpdatedBy : lastBy;
 
     return AdminReportItem(
       docId: docId,
@@ -143,11 +190,11 @@ class AdminReportItem {
       username: data['Username']?.toString() ?? 'Unknown',
       imageURL: imageURL,
       aiViolations: violations,
-      assignedOfficer: data['assignedOfficer']?.toString().trim() ?? '',
-      officerNote: data['officerNote']?.toString().trim() ?? '',
+      assignedOfficer: resolvedOfficer,
+      officerNote: resolvedNote,
       evidenceURL: rawEvidence?.toString().trim() ?? '',
       updatedAt: parsedUpdated,
-      updatedBy: data['updatedBy']?.toString().trim() ?? '',
+      updatedBy: resolvedUpdatedBy,
     );
   }
 }
@@ -236,6 +283,7 @@ bool matchesAdminFilter(
       return normalizedStatus == 'in progress';
     case 'unresolved':
       return normalizedStatus == 'unresolved';
+    case 'resolved':
     case 'solved':
       return solved;
     case '>24h':

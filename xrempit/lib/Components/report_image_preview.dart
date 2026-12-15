@@ -1,11 +1,12 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../Services/evidence_upload_service.dart';
+import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
 
-class ReportImagePreview extends StatelessWidget {
+class ReportImagePreview extends StatefulWidget {
   final String url;
   final double height;
   final double borderRadius;
@@ -28,19 +29,46 @@ class ReportImagePreview extends StatelessWidget {
         uri.host.isNotEmpty;
   }
 
-  static Uint8List? tryDecodeDataImage(String raw) {
-    final trimmed = raw.trim();
-    if (!trimmed.startsWith('data:image/')) return null;
-    final commaIdx = trimmed.indexOf(';base64,');
-    if (commaIdx == -1) return null;
-    final b64Part = trimmed.substring(commaIdx + ';base64,'.length).trim();
-    if (b64Part.isEmpty) return null;
+  static Uint8List? tryDecodeDataImage(String raw) =>
+      ReportMediaService.decodeDataImage(raw);
 
-    try {
-      final decoded = base64Decode(b64Part);
-      return decoded.isEmpty ? null : decoded;
-    } catch (_) {
-      return null;
+  static bool isOffloadedMediaRef(String raw) {
+    final trimmed = raw.trim();
+    return ReportMediaService.isMediaRef(trimmed) ||
+        trimmed.startsWith(FirestoreEvidenceStore.refPrefix);
+  }
+
+  @override
+  State<ReportImagePreview> createState() => _ReportImagePreviewState();
+}
+
+class _ReportImagePreviewState extends State<ReportImagePreview> {
+  Uint8List? _cachedMemoryBytes;
+  Future<Uint8List?>? _remoteBytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSource();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportImagePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _syncSource();
+    }
+  }
+
+  void _syncSource() {
+    final trimmed = widget.url.trim();
+    _cachedMemoryBytes = ReportImagePreview.tryDecodeDataImage(trimmed) ??
+        ReportMediaService.getCachedBytes(trimmed);
+    if (_cachedMemoryBytes == null &&
+        ReportImagePreview.isOffloadedMediaRef(trimmed)) {
+      _remoteBytesFuture = ReportMediaService().loadMediaBytes(trimmed);
+    } else {
+      _remoteBytesFuture = null;
     }
   }
 
@@ -90,48 +118,52 @@ class ReportImagePreview extends StatelessWidget {
   }) {
     final framed = Container(
       width: double.infinity,
-      height: height,
+      height: widget.height,
       decoration: BoxDecoration(
         color: statusColors.inputFill,
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
         border: Border.all(color: statusColors.cardBorder),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
         child: Stack(
           fit: StackFit.expand,
           children: [
             previewImage,
-            if (expandable)
+            if (widget.expandable)
               Positioned(
-                right: 8,
-                bottom: 8,
+                right: 6,
+                bottom: 6,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
+                  padding: widget.height >= 140
+                      ? const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        )
+                      : const EdgeInsets.all(5),
                   decoration: BoxDecoration(
                     color: Colors.black54,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.zoom_in_rounded,
                         size: 14,
                         color: Colors.white,
                       ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Tap to zoom',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                      if (widget.height >= 140) ...[
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Tap to zoom',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -141,7 +173,7 @@ class ReportImagePreview extends StatelessWidget {
       ),
     );
 
-    if (!expandable) return framed;
+    if (!widget.expandable) return framed;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -155,38 +187,47 @@ class ReportImagePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusColors = XRempitStatusColors.of(context);
-    final trimmedUrl = url.trim();
-    final memoryBytes = tryDecodeDataImage(trimmedUrl);
+    final trimmedUrl = widget.url.trim();
+    final memoryBytes = _cachedMemoryBytes;
 
     if (memoryBytes != null) {
-      return _buildFramedPreview(
-        context: context,
-        statusColors: statusColors,
-        previewImage: Image.memory(
-          memoryBytes,
-          height: height,
-          width: double.infinity,
-          fit: fit,
-          errorBuilder: (_, _, _) => _ImageFallback(
-            statusColors: statusColors,
-            borderRadius: borderRadius,
-          ),
-        ),
-        fullImageBuilder: () => Image.memory(
-          memoryBytes,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _ImageFallback(
-            statusColors: statusColors,
-            borderRadius: borderRadius,
-          ),
-        ),
+      return _buildMemoryPreview(statusColors, memoryBytes);
+    }
+
+    if (_remoteBytesFuture != null) {
+      return FutureBuilder<Uint8List?>(
+        future: _remoteBytesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Container(
+              height: widget.height,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: statusColors.inputFill,
+                borderRadius: BorderRadius.circular(widget.borderRadius),
+                border: Border.all(color: statusColors.cardBorder),
+              ),
+              child: const Center(
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+            );
+          }
+          final loadedBytes = snapshot.data;
+          if (loadedBytes == null || loadedBytes.isEmpty) {
+            return _ImageFallback(
+              statusColors: statusColors,
+              borderRadius: widget.borderRadius,
+            );
+          }
+          return _buildMemoryPreview(statusColors, loadedBytes);
+        },
       );
     }
 
-    if (!isValidHttpUrl(trimmedUrl)) {
+    if (!ReportImagePreview.isValidHttpUrl(trimmedUrl)) {
       return _ImageFallback(
         statusColors: statusColors,
-        borderRadius: borderRadius,
+        borderRadius: widget.borderRadius,
       );
     }
 
@@ -195,13 +236,13 @@ class ReportImagePreview extends StatelessWidget {
       statusColors: statusColors,
       previewImage: Image.network(
         trimmedUrl,
-        height: height,
+        height: widget.height,
         width: double.infinity,
-        fit: fit,
+        fit: widget.fit,
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
           return Container(
-            height: height,
+            height: widget.height,
             width: double.infinity,
             color: statusColors.inputFill,
             child: const Center(
@@ -211,7 +252,7 @@ class ReportImagePreview extends StatelessWidget {
         },
         errorBuilder: (_, _, _) => _ImageFallback(
           statusColors: statusColors,
-          borderRadius: borderRadius,
+          borderRadius: widget.borderRadius,
         ),
       ),
       fullImageBuilder: () => Image.network(
@@ -225,7 +266,37 @@ class ReportImagePreview extends StatelessWidget {
         },
         errorBuilder: (_, _, _) => _ImageFallback(
           statusColors: statusColors,
-          borderRadius: borderRadius,
+          borderRadius: widget.borderRadius,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMemoryPreview(
+    XRempitStatusColors statusColors,
+    Uint8List memoryBytes,
+  ) {
+    return _buildFramedPreview(
+      context: context,
+      statusColors: statusColors,
+      previewImage: Image.memory(
+        memoryBytes,
+        height: widget.height,
+        width: double.infinity,
+        fit: widget.fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _ImageFallback(
+          statusColors: statusColors,
+          borderRadius: widget.borderRadius,
+        ),
+      ),
+      fullImageBuilder: () => Image.memory(
+        memoryBytes,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _ImageFallback(
+          statusColors: statusColors,
+          borderRadius: widget.borderRadius,
         ),
       ),
     );
@@ -250,10 +321,14 @@ class _ImageFallback extends StatelessWidget {
         color: statusColors.inputFill,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
-      child: Center(
-        child: Text(
-          'Unable to load image preview.',
-          style: TextStyle(color: statusColors.mutedText),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Center(
+          child: Text(
+            'Unable to load image preview.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11.5, color: statusColors.mutedText),
+          ),
         ),
       ),
     );

@@ -6,9 +6,24 @@ import 'firestore_service.dart';
 const List<String> adminAuditStatuses = [
   'Pending',
   'In Progress',
-  'Solved',
+  'Resolved',
   'Unresolved',
 ];
+
+String normalizeAuditStatus(String status) {
+  switch (status.trim().toLowerCase()) {
+    case 'in progress':
+      return 'In Progress';
+    case 'solved':
+    case 'resolved':
+      return 'Resolved';
+    case 'unresolved':
+      return 'Unresolved';
+    case 'pending':
+    default:
+      return 'Pending';
+  }
+}
 
 Map<String, dynamic> buildAuditLogPayload({
   required String fromStatus,

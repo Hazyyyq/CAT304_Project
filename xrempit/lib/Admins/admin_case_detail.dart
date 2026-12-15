@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -8,12 +10,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../Components/comment_message_tile.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
+import '../Models/police_action_report.dart';
+import '../Models/police_case_status.dart';
 import '../Services/admin_audit_service.dart';
 import '../Services/ai_detection_service.dart';
 import '../Services/comment_service.dart';
+import '../Services/evidence_upload_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/media_upload_service.dart';
+import '../Services/police_action_service.dart';
+import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
 
 class CaseDetailScreen extends StatefulWidget {
@@ -33,12 +40,37 @@ class CaseDetailScreen extends StatefulWidget {
 class _CaseDetailScreenState extends State<CaseDetailScreen> {
   final MediaUploadService _mediaService = MediaUploadService();
   final AiDetectionService _aiService = AiDetectionService();
+  late final Stream<DocumentSnapshot> _reportStream;
+  late final Stream<List<PoliceActionReport>> _policeActionsStream;
+  late final Stream<QuerySnapshot> _auditStream;
   bool _isSavingAudit = false;
   bool _isAnalyzingPhoto = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _reportStream = firestoreDb
+        .collection('reports')
+        .doc(widget.reportDocId)
+        .snapshots();
+    _policeActionsStream =
+        PoliceActionService().watchCaseActions(widget.reportDocId);
+    _auditStream = firestoreDb
+        .collection('reports')
+        .doc(widget.reportDocId)
+        .collection('audit_logs')
+        .orderBy('timestamp', descending: true)
+        .snapshots();
+  }
+
   Future<void> _uploadAndAnalyzePhoto(AdminReportItem report) async {
     final messenger = ScaffoldMessenger.of(context);
-    final picked = await _mediaService.pickImage(ImageSource.gallery);
+    final picked = await _mediaService.pickImage(
+      ImageSource.gallery,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 70,
+    );
     if (picked == null || !mounted) return;
 
     setState(() => _isAnalyzingPhoto = true);
@@ -46,6 +78,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
       final result = await _aiService.analyzeImageBytes(picked.bytes);
       await _aiService.saveReportAiAnalysis(
         docId: report.docId,
+        reportId: report.reportId,
         imageURL: result.annotatedImageDataUrl,
         aiViolations: result.violations,
       );
@@ -73,13 +106,24 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   }
 
   Future<void> _rescanExistingPhoto(AdminReportItem report) async {
-    if (report.imageURL.trim().isEmpty) return;
+    final rawRef = report.imageURL.trim();
+    if (rawRef.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isAnalyzingPhoto = true);
     try {
-      final result = await _aiService.analyzeImageUrl(report.imageURL);
+      final AiAnalysisResult result;
+      if (ReportImagePreview.isOffloadedMediaRef(rawRef)) {
+        final bytes = await ReportMediaService().loadMediaBytes(rawRef);
+        if (bytes == null || bytes.isEmpty) {
+          throw Exception('Stored incident photo could not be loaded.');
+        }
+        result = await _aiService.analyzeImageBytes(bytes);
+      } else {
+        result = await _aiService.analyzeImageUrl(rawRef);
+      }
       await _aiService.saveReportAiAnalysis(
         docId: report.docId,
+        reportId: report.reportId,
         imageURL: result.annotatedImageDataUrl,
         aiViolations: result.violations,
       );
@@ -184,10 +228,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
         ],
       ),
       body: StreamBuilder<DocumentSnapshot>(
-        stream: firestoreDb
-            .collection('reports')
-            .doc(widget.reportDocId)
-            .snapshots(),
+        stream: _reportStream,
         builder: (context, snapshot) {
           AdminReportItem? report = widget.initialReport;
           if (snapshot.hasData && snapshot.data!.exists) {
@@ -438,37 +479,120 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                     const SizedBox(height: 14),
                     _SectionCard(
                       title: 'Officer Action & Roadblock Evidence',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (currentReport.assignedOfficer.isEmpty &&
-                              currentReport.officerNote.isEmpty &&
-                              currentReport.evidenceURL.isEmpty)
-                            _EmptyNoteRow(
+                      child: StreamBuilder<List<PoliceActionReport>>(
+                        stream: _policeActionsStream,
+                        builder: (context, actionSnapshot) {
+                          final policeActions =
+                              actionSnapshot.data ?? const <PoliceActionReport>[];
+                          final hasSummaryMetadata =
+                              currentReport.assignedOfficer.isNotEmpty ||
+                                  currentReport.officerNote.isNotEmpty ||
+                                  currentReport.evidenceURL.isNotEmpty;
+
+                          if (!hasSummaryMetadata && policeActions.isEmpty) {
+                            return _EmptyNoteRow(
                               icon: Icons.local_police_outlined,
                               text: 'No officer field report submitted yet.',
                               color: statusColors.mutedText,
-                            )
-                          else ...[
-                            if (currentReport.assignedOfficer.isNotEmpty)
-                              _MetaRow(
-                                label: 'Officer',
-                                value: currentReport.assignedOfficer,
-                              ),
-                            if (currentReport.officerNote.isNotEmpty)
-                              _MetaRow(
-                                label: 'Action Note',
-                                value: currentReport.officerNote,
-                              ),
-                            if (currentReport.evidenceURL.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              ReportImagePreview(
-                                url: currentReport.evidenceURL,
-                                height: 320,
-                              ),
+                            );
+                          }
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (currentReport.assignedOfficer.isNotEmpty)
+                                _MetaRow(
+                                  label: 'Officer',
+                                  value: currentReport.assignedOfficer,
+                                ),
+                              if (currentReport.officerNote.isNotEmpty)
+                                _MetaRow(
+                                  label: 'Action Note',
+                                  value: currentReport.officerNote,
+                                ),
+                              if (currentReport.evidenceURL.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                ReportImagePreview(
+                                  url: currentReport.evidenceURL,
+                                  height: 320,
+                                ),
+                              ],
+                              if (policeActions.isNotEmpty) ...[
+                                if (hasSummaryMetadata) ...[
+                                  const SizedBox(height: 12),
+                                  const Divider(height: 1),
+                                  const SizedBox(height: 12),
+                                ],
+                                ...policeActions.map((action) {
+                                  final actionTime =
+                                      DateFormat('dd MMM yyyy · HH:mm')
+                                          .format(action.actionTakenAt);
+                                  final badgeText =
+                                      action.officerBadge.trim().isNotEmpty
+                                          ? ' (${action.officerBadge.trim()})'
+                                          : '';
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: statusColors.inputFill,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${action.officerName}$badgeText',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                            StatusPill(
+                                              status: action.status.firestoreValue,
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          actionTime,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: statusColors.mutedText,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(action.actionSummary),
+                                        if (action.roadblockLocation
+                                            .trim()
+                                            .isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Roadblock: ${action.roadblockLocation}',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: statusColors.mutedText,
+                                            ),
+                                          ),
+                                        ],
+                                        if (action.evidenceRefs.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          _AdminPoliceEvidenceGallery(
+                                            evidenceRefs: action.evidenceRefs,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
                             ],
-                          ],
-                        ],
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -482,12 +606,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                     _SectionCard(
                       title: 'Status Audit Timeline',
                       child: StreamBuilder<QuerySnapshot>(
-                        stream: firestoreDb
-                            .collection('reports')
-                            .doc(currentReport.docId)
-                            .collection('audit_logs')
-                            .orderBy('timestamp', descending: true)
-                            .snapshots(),
+                        stream: _auditStream,
                         builder: (context, auditSnapshot) {
                           if (auditSnapshot.hasError) {
                             final isPermissionError = auditSnapshot.error
@@ -672,17 +791,14 @@ class _AdminAuditControlsCardState extends State<AdminAuditControlsCard> {
   @override
   void initState() {
     super.initState();
-    _selectedStatus = adminAuditStatuses.contains(widget.currentStatus)
-        ? widget.currentStatus
-        : 'Pending';
+    _selectedStatus = normalizeAuditStatus(widget.currentStatus);
   }
 
   @override
   void didUpdateWidget(covariant AdminAuditControlsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentStatus != widget.currentStatus &&
-        adminAuditStatuses.contains(widget.currentStatus)) {
-      _selectedStatus = widget.currentStatus;
+    if (oldWidget.currentStatus != widget.currentStatus) {
+      _selectedStatus = normalizeAuditStatus(widget.currentStatus);
     }
   }
 
@@ -994,6 +1110,89 @@ class _EmptyNoteRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AdminPoliceEvidenceGallery extends StatefulWidget {
+  final List<String> evidenceRefs;
+
+  const _AdminPoliceEvidenceGallery({required this.evidenceRefs});
+
+  @override
+  State<_AdminPoliceEvidenceGallery> createState() =>
+      _AdminPoliceEvidenceGalleryState();
+}
+
+class _AdminPoliceEvidenceGalleryState
+    extends State<_AdminPoliceEvidenceGallery> {
+  final EvidenceUploadService _evidenceService = EvidenceUploadService();
+  late Future<List<Uint8List?>> _imagesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _imagesFuture = _loadAll();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdminPoliceEvidenceGallery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.evidenceRefs.join('|') != widget.evidenceRefs.join('|')) {
+      _imagesFuture = _loadAll();
+    }
+  }
+
+  Future<List<Uint8List?>> _loadAll() {
+    return Future.wait<Uint8List?>(
+      widget.evidenceRefs.map(
+        (ref) => _evidenceService.loadBytes(ref).catchError((_) => null),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+    return FutureBuilder<List<Uint8List?>>(
+      future: _imagesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(),
+          );
+        }
+        final items = (snapshot.data ?? const <Uint8List?>[])
+            .whereType<Uint8List>()
+            .where((b) => b.isNotEmpty)
+            .toList();
+        if (items.isEmpty) {
+          return Text(
+            '${widget.evidenceRefs.length} evidence attachment(s) recorded',
+            style: TextStyle(
+              fontSize: 12,
+              color: statusColors.mutedText,
+            ),
+          );
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: items.map((bytes) {
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                bytes,
+                width: 140,
+                height: 110,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            );
+          }).toList(),
+        );
+      },
     );
   }
 }
