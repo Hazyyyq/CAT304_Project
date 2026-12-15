@@ -258,6 +258,7 @@ class _LiveReportsViewState extends State<LiveReportsView> {
                         status: report.status,
                         location: report.location,
                         type: report.type,
+                        imageUrl: report.imageURL,
                       );
                     },
                   ),

@@ -461,6 +461,11 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                   builder: (_) => CommentScreen(
                     reportId: displayId,
                     title: displayType,
+                    imageUrl: report.imageURL,
+                    status: report.status,
+                    location: report.location,
+                    description: report.description,
+                    reportedAt: formattedTime,
                   ),
                 ),
               );

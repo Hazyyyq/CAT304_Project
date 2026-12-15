@@ -116,11 +116,34 @@ class AiDetectionService {
     this.timeout = const Duration(seconds: 30),
   }) : baseUrl = (baseUrl ?? defaultAiServerUrl).replaceFirst(RegExp(r'/+$'), '');
 
+  static String detectMimeType(Uint8List bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
+  }
+
   static String encodeBytesAsDataUrl(
     Uint8List bytes, {
-    String mimeType = 'image/jpeg',
+    String? mimeType,
   }) {
-    return 'data:$mimeType;base64,${base64Encode(bytes)}';
+    final resolvedMime = mimeType ?? detectMimeType(bytes);
+    return 'data:$resolvedMime;base64,${base64Encode(bytes)}';
   }
 
   Future<AiAnalysisResult> analyzeImageBytes(

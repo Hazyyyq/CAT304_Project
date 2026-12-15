@@ -164,11 +164,12 @@ class _ReportScreenState extends State<ReportScreen> {
         } catch (e) {
           debugPrint('AI scan skipped (server offline or error): $e');
           aiOffline = true;
-          if (selectedImageBytes!.length <= 450000) {
-            rawDataUrl = AiDetectionService.encodeBytesAsDataUrl(
-              selectedImageBytes!,
-            );
-          }
+        }
+        if (rawDataUrl.isEmpty) {
+          final prepared = await ReportMediaService.prepareBytesForFirestore(
+            selectedImageBytes!,
+          );
+          rawDataUrl = AiDetectionService.encodeBytesAsDataUrl(prepared);
         }
       }
 
