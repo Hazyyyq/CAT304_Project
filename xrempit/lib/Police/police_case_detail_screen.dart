@@ -390,7 +390,7 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
           padding: const EdgeInsets.all(16),
           child: Text(
             'Failed to load police actions.',
-            style: TextStyle(color: statusColors.sos),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
       );

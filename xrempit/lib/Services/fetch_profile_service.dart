@@ -51,7 +51,8 @@ Future<UserProfileDetails> fetchUserInfo(String uid) async {
     final doc = await firestoreDb
         .collection('users')
         .doc(uid)
-        .get();
+        .get()
+        .timeout(const Duration(seconds: 6));
 
     if (doc.exists) {
       return UserProfileDetails.fromMap(doc.data() ?? {});

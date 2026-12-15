@@ -27,6 +27,7 @@ import 'package:xrempit/Services/admin_audit_service.dart';
 import 'package:xrempit/Services/ai_detection_service.dart';
 import 'package:xrempit/Services/comment_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
+import 'package:xrempit/Services/report_media_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
 import 'package:xrempit/main.dart';
 
@@ -1146,6 +1147,78 @@ void main() {
     expect(
       layer.tileProvider.headers['User-Agent'],
       'flutter_map (com.example.xrempit)',
+    );
+  });
+
+  test('AdminReportItem bridges Police lastAction summary fields', () {
+    final ts = Timestamp.fromDate(DateTime(2026, 12, 15, 21, 0));
+    final item = AdminReportItem.fromMap('doc-police', {
+      'ID': 'ILL0010',
+      'Type': 'Illegal Racing',
+      'Status': 'Resolved',
+      'lastActionBy': 'Insp. Johan',
+      'lastActionBadge': 'PDRM-1042',
+      'lastActionSummary': 'Roadblock cleared 4 motorcycles',
+      'lastActionAt': ts,
+    });
+
+    expect(item.isSolved, isTrue);
+    expect(item.assignedOfficer, 'Insp. Johan (PDRM-1042)');
+    expect(item.officerNote, 'Roadblock cleared 4 motorcycles');
+    expect(item.updatedAt, ts.toDate());
+    expect(item.updatedBy, 'Insp. Johan');
+  });
+
+  testWidgets('ReportImagePreview updates cached memory bytes when url changes',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: samplePngDataUri),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: 'invalid-url'),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Unable to load image preview.'), findsOneWidget);
+  });
+
+  test('ReportMediaService parses media refs and decodes data URIs', () {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    expect(ReportMediaService.isMediaRef('report_media:abc123'), isTrue);
+    expect(ReportMediaService.isMediaRef('https://example.com/a.jpg'), isFalse);
+    expect(
+      ReportMediaService.extractMediaDocId(' report_media:abc123 '),
+      'abc123',
+    );
+    expect(ReportMediaService.extractMediaDocId('report_media:'), isNull);
+    expect(ReportMediaService.decodeDataImage(samplePngDataUri), isNotNull);
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('report_media:abc123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('evidence:ev123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
+      isFalse,
     );
   });
 }

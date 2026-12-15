@@ -17,7 +17,9 @@ bool shouldDisplayPublicMapMarker(
 }) {
   final status = data['Status']?.toString() ?? '';
   if (!isPublicMapVisibleStatus(status)) return false;
-  if (data['GeoPoint'] is! GeoPoint) return false;
+  final geo = data['GeoPoint'];
+  if (geo is! GeoPoint) return false;
+  if (geo.latitude == 0 && geo.longitude == 0) return false;
   final rawTime = data['Time'];
   if (rawTime is Timestamp) {
     return !isReportOlderThan24Hours(rawTime.toDate(), now: now);
@@ -33,7 +35,17 @@ class HeatmapScreen extends StatefulWidget {
 }
 
 class _HeatmapScreenState extends State<HeatmapScreen> {
+  late final Stream<QuerySnapshot> _reportsStream;
   String? selectedReportId;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportsStream = firestoreDb
+        .collection('reports')
+        .where('Status', whereIn: const ['Pending', 'In Progress'])
+        .snapshots();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,15 +53,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
-        stream: firestoreDb
-            .collection('reports')
-            .where('Status', whereIn: const ['Pending', 'In Progress'])
-            .snapshots(),
+        stream: _reportsStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text('Error loading map: ${snapshot.error}'));
           }
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
 

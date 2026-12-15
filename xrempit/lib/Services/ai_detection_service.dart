@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'firestore_service.dart';
+import 'report_media_service.dart';
 
 String get defaultAiServerUrl {
   const configured = String.fromEnvironment('AI_SERVER_URL');
@@ -182,13 +183,18 @@ class AiDetectionService {
     required String docId,
     required String imageURL,
     required List<String> aiViolations,
+    String reportId = '',
   }) async {
     final updateData = <String, dynamic>{
       'aiViolations': aiViolations,
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    if (imageURL.trim().isNotEmpty) {
-      updateData['imageURL'] = imageURL.trim();
+    final trimmedImage = imageURL.trim();
+    if (trimmedImage.isNotEmpty) {
+      updateData['imageURL'] = await ReportMediaService().storeImageDataUrl(
+        trimmedImage,
+        reportId: reportId,
+      );
     }
     await firestoreDb.collection('reports').doc(docId).update(updateData);
   }
