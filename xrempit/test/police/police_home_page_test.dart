@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xrempit/Models/police_action_report.dart';
+import 'package:xrempit/Police/police_case_detail_screen.dart';
+import 'package:xrempit/Police/police_home_page.dart';
+import 'package:xrempit/Services/fetch_report_service.dart';
+import 'package:xrempit/Services/police_action_service.dart';
+import 'package:xrempit/Theme/app_theme.dart';
+
+class EmptyActionStore implements PoliceActionStore {
+  @override
+  Future<void> commitAction({
+    required String reportDocId,
+    required Map<String, dynamic> reportUpdates,
+    required Map<String, dynamic> actionData,
+  }) async {}
+
+  @override
+  Stream<List<PoliceActionReport>> watchActionsForReport(String reportDocId) =>
+      Stream.value(const []);
+}
+
+void main() {
+  final sampleReports = [
+    ReportDetails(
+      docId: 'doc-1',
+      reportId: 'ILL0001',
+      description: '',
+      location: '',
+      status: 'Solved',
+      type: 'Illegal Racing',
+      timestamp: DateTime(2026, 12, 13, 19, 0),
+      geoPoint: const GeoPoint(0, 0),
+      username: '',
+    ),
+    ReportDetails(
+      docId: 'doc-2',
+      reportId: 'SOS0001',
+      description: 'Blocking intersection',
+      location: 'USM Main Gate',
+      status: 'Pending',
+      type: 'SOS',
+      timestamp: DateTime(2026, 12, 13, 18, 0),
+      geoPoint: const GeoPoint(5.3542, 100.3008),
+      username: 'Haziq',
+      lastActionSummary: 'Unit en route',
+    ),
+  ];
+
+  testWidgets(
+      'sorts by priority, filters, searches, clears search, navigates to details, and fits 320px width',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = StreamController<List<ReportDetails>>.broadcast();
+    addTearDown(controller.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceHomePage(
+          reportsStream: controller.stream,
+          actionService: PoliceActionService(store: EmptyActionStore()),
+          now: DateTime(2026, 12, 13, 20, 0),
+        ),
+      ),
+    );
+
+    controller.add(sampleReports);
+    await tester.pumpAndSettle();
+
+    expect(find.text('SOS0001'), findsOneWidget);
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('Unit en route'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('SOS0001')).dy,
+      lessThan(tester.getTopLeft(find.text('ILL0001')).dy),
+    );
+
+    // Filter to Resolved (must include legacy Solved)
+    await tester.scrollUntilVisible(
+      find.text('Resolved (1)'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Resolved (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('SOS0001'), findsNothing);
+
+    // Back to All and search
+    await tester.scrollUntilVisible(
+      find.text('All (2)'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('All (2)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'USM');
+    await tester.pumpAndSettle();
+    expect(find.text('SOS0001'), findsOneWidget);
+    expect(find.text('ILL0001'), findsNothing);
+
+    // Clear search restores both
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('ILL0001'), findsOneWidget);
+
+    // Open Case Details
+    await tester.tap(find.text('Case Details').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(PoliceCaseDetailScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('renders readable error state when reports stream errors',
+      (tester) async {
+    final controller = StreamController<List<ReportDetails>>.broadcast();
+    addTearDown(controller.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceHomePage(
+          reportsStream: controller.stream,
+          actionService: PoliceActionService(store: EmptyActionStore()),
+        ),
+      ),
+    );
+
+    controller.addError(Exception('offline'));
+    await tester.pump();
+    expect(find.textContaining('Failed to load reports'), findsOneWidget);
+  });
+
+  testWidgets('Live Map opens with back navigation and 320px card handles long docId + In Progress',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = StreamController<List<ReportDetails>>.broadcast();
+    addTearDown(controller.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceHomePage(
+          reportsStream: controller.stream,
+          actionService: PoliceActionService(store: EmptyActionStore()),
+          liveMapScreen: const Center(child: Text('MAP_STUB')),
+        ),
+      ),
+    );
+
+    controller.add([
+      ReportDetails(
+        docId: 'abcdefghijklmnopqrst',
+        reportId: '',
+        description: 'Convoy spotted',
+        location: 'Gelugor',
+        status: 'In Progress',
+        type: 'Illegal Racing',
+        timestamp: DateTime(2026, 12, 13, 19, 0),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byIcon(Icons.map_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Live Map'), findsOneWidget);
+    expect(find.text('MAP_STUB'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('POLICE'), findsOneWidget);
+  });
+}
