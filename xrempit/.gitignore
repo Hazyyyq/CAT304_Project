@@ -25,7 +25,7 @@ migrate_working_dir/
 
 .graphify-out/
 ai_server/__pycache__/
-ai_server/models/*.pt
+#ai_server/models/*.pt
 
 # Flutter/Dart/Pub related
 **/doc/api/
