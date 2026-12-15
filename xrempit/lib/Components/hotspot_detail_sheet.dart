@@ -215,8 +215,8 @@ class HotspotDetailSheet extends StatelessWidget {
                   Expanded(
                     child: Text(
                       inZone
-                          ? '${distanceKm.toStringAsFixed(2)} KM away • WITHIN 10 KM ALERT ZONE'
-                          : '${distanceKm.toStringAsFixed(2)} KM away • Outside 10 KM zone',
+                          ? '${distanceKm.toStringAsFixed(2)} KM away | WITHIN 10 KM ALERT ZONE'
+                          : '${distanceKm.toStringAsFixed(2)} KM away | Outside 10 KM zone',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
@@ -251,7 +251,7 @@ class HotspotDetailSheet extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '$formattedTime • Status: $status',
+                    '$formattedTime | Status: $status',
                     style: const TextStyle(fontSize: 13, color: Colors.black54),
                   ),
                 ),

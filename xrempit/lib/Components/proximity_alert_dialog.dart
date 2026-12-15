@@ -1,10 +1,13 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../Services/alert_sound_native.dart'
+    if (dart.library.js_interop) '../Services/alert_sound_web.dart';
 import '../Services/proximity_alert_service.dart';
 import 'hotspot_detail_sheet.dart';
 
-class ProximityAlertDialog extends StatelessWidget {
+class ProximityAlertDialog extends StatefulWidget {
   final List<NearbyHotspot> newlyEnteredHotspots;
   final VoidCallback onLocateNearest;
 
@@ -21,7 +24,7 @@ class ProximityAlertDialog extends StatelessWidget {
   }) {
     return showDialog<void>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (_) => ProximityAlertDialog(
         newlyEnteredHotspots: newlyEnteredHotspots,
         onLocateNearest: onLocateNearest,
@@ -30,44 +33,122 @@ class ProximityAlertDialog extends StatelessWidget {
   }
 
   @override
+  State<ProximityAlertDialog> createState() => _ProximityAlertDialogState();
+}
+
+class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
+  static const int _autoDismissSeconds = 3;
+
+  Timer? _countdownTimer;
+  int _secondsRemaining = _autoDismissSeconds;
+  bool _hasClosed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Play short 0.3s radar double-beep immediately on pop-up
+    playShortProximityAlarm();
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_secondsRemaining <= 1) {
+        timer.cancel();
+        _closeDialog();
+      } else {
+        setState(() {
+          _secondsRemaining--;
+        });
+      }
+    });
+  }
+
+  void _closeDialog({VoidCallback? afterClose}) {
+    if (_hasClosed) return;
+    _hasClosed = true;
+    _countdownTimer?.cancel();
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    afterClose?.call();
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final NearbyHotspot closest = newlyEnteredHotspots.first;
-    final int extraCount = newlyEnteredHotspots.length - 1;
+    final NearbyHotspot closest = widget.newlyEnteredHotspots.first;
+    final int extraCount = widget.newlyEnteredHotspots.length - 1;
     final Color accentColor = HotspotDetailSheet.colorForType(closest.type);
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       titlePadding: EdgeInsets.zero,
-      title: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.red.shade800,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'PROXIMITY SAFETY ALERT',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.red.shade800,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(18)),
             ),
-          ],
-        ),
+            child: Row(
+              children: [
+                const Icon(Icons.volume_up_rounded,
+                    color: Colors.white, size: 24),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'PROXIMITY SAFETY ALERT',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${_secondsRemaining}s',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          LinearProgressIndicator(
+            value: _secondsRemaining / _autoDismissSeconds,
+            minHeight: 4,
+            backgroundColor: Colors.red.shade100,
+            valueColor: AlwaysStoppedAnimation<Color>(Colors.amber.shade600),
+          ),
+        ],
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Active hotspot detected within your 10 KM driving radius. Drive cautiously or consider an alternative route.',
-            style: TextStyle(fontSize: 13, color: Colors.black87),
+          Text(
+            'Active hotspot within your 10 KM radius. Auto-closing in $_secondsRemaining second(s) for hands-free driving safety.',
+            style: const TextStyle(fontSize: 13, color: Colors.black87),
           ),
           const SizedBox(height: 12),
           Container(
@@ -136,10 +217,8 @@ class ProximityAlertDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       actions: [
         TextButton(
-          onPressed: () {
-            Navigator.pop(context);
-            onLocateNearest();
-          },
+          onPressed: () =>
+              _closeDialog(afterClose: widget.onLocateNearest),
           child: const Text('Locate on Map'),
         ),
         ElevatedButton(
@@ -147,8 +226,8 @@ class ProximityAlertDialog extends StatelessWidget {
             backgroundColor: Colors.red.shade800,
             foregroundColor: Colors.white,
           ),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Acknowledge'),
+          onPressed: _closeDialog,
+          child: Text('Acknowledge (${_secondsRemaining}s)'),
         ),
       ],
     );
@@ -193,7 +272,7 @@ class ProximityStatusBanner extends StatelessWidget {
               Flexible(
                 child: Text(
                   hasDanger
-                      ? '${nearbyHotspots.length} Alert(s) in 10 KM • ${closest!.distanceKm.toStringAsFixed(1)} KM'
+                      ? '${nearbyHotspots.length} Alert(s) in 10 KM | ${closest!.distanceKm.toStringAsFixed(1)} KM'
                       : 'Safe Zone: 0 Hotspots in 10 KM',
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

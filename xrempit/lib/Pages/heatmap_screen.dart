@@ -48,7 +48,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     super.dispose();
   }
 
-  List<LatLng> _buildGeofenceCirclePoints(
+  List<LatLng> _buildGeofencePolygonPoints(
     LatLng center,
     double radiusKm, {
     int points = 72,
@@ -59,7 +59,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     final double angularDistance = radiusKm / earthRadiusKm;
 
     final List<LatLng> ring = [];
-    for (int i = 0; i <= points; i++) {
+    for (int i = 0; i < points; i++) {
       final double bearing = (2 * math.pi * i) / points;
       final double pointLatRad = math.asin(
         math.sin(latRad) * math.cos(angularDistance) +
@@ -90,6 +90,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         }
         _isLocating = false;
       });
+      if (initialPos != null && !_isSimulationMode) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _mapController.move(_currentUserLocation, 9.8);
+          }
+        });
+      }
     }
 
     final Stream<Position>? stream =
@@ -107,7 +114,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     }
   }
 
-  Future<void> _centerOnUser({double zoom = 11.0}) async {
+  Future<void> _centerOnUser({double zoom = 9.8}) async {
     if (_isSimulationMode) {
       _mapController.move(_currentUserLocation, zoom);
       return;
@@ -180,7 +187,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       await ProximityAlertDialog.show(
         context: context,
         newlyEnteredHotspots: unalerted,
-        onLocateNearest: () => _mapController.move(closest.coordinates, 15.0),
+        onLocateNearest: () => _mapController.move(closest.coordinates, 14.5),
       );
       _isAlertDialogOpen = false;
     });
@@ -205,10 +212,14 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final List<LatLng> geofenceRingPoints = _buildGeofenceCirclePoints(
+    final List<LatLng> polygonPoints = _buildGeofencePolygonPoints(
       _currentUserLocation,
       ProximityAlertService.defaultAlertRadiusKm,
     );
+    final List<LatLng> closedRingPoints = [
+      ...polygonPoints,
+      polygonPoints.first,
+    ];
 
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
@@ -229,8 +240,12 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
           );
           _evaluateProximityAlerts(nearbyHotspots);
 
-          final Color zoneColor =
-              nearbyHotspots.isNotEmpty ? Colors.redAccent : Colors.blueAccent;
+          final bool hasDanger = nearbyHotspots.isNotEmpty;
+          final Color zoneFillColor = hasDanger
+              ? Colors.redAccent.withValues(alpha: 0.22)
+              : Colors.blueAccent.withValues(alpha: 0.22);
+          final Color zoneBorderColor =
+              hasDanger ? Colors.red.shade700 : Colors.blue.shade700;
 
           return Stack(
             children: [
@@ -238,7 +253,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 mapController: _mapController,
                 options: MapOptions(
                   initialCenter: _currentUserLocation,
-                  initialZoom: 11.0,
+                  initialZoom: 9.8,
                   onTap: (tapPosition, tappedPoint) {
                     if (!_isSimulationMode) return;
                     setState(() {
@@ -254,11 +269,35 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                     userAgentPackageName: 'com.example.xrempit',
                   ),
                   if (_showGeofenceRadius)
+                    PolygonLayer(
+                      polygons: [
+                        Polygon(
+                          points: polygonPoints,
+                          color: zoneFillColor,
+                          borderColor: zoneBorderColor,
+                          borderStrokeWidth: 2.5,
+                        ),
+                      ],
+                    ),
+                  if (_showGeofenceRadius)
+                    CircleLayer(
+                      circles: [
+                        CircleMarker(
+                          point: _currentUserLocation,
+                          radius: 10000,
+                          useRadiusInMeter: true,
+                          color: zoneFillColor,
+                          borderColor: zoneBorderColor,
+                          borderStrokeWidth: 2.5,
+                        ),
+                      ],
+                    ),
+                  if (_showGeofenceRadius)
                     PolylineLayer(
                       polylines: [
                         Polyline(
-                          points: geofenceRingPoints,
-                          color: zoneColor,
+                          points: closedRingPoints,
+                          color: zoneBorderColor,
                           strokeWidth: 3.0,
                         ),
                       ],
@@ -388,7 +427,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                     onTapNearest: nearbyHotspots.isNotEmpty
                         ? () => _mapController.move(
                               nearbyHotspots.first.coordinates,
-                              15.0,
+                              14.5,
                             )
                         : null,
                   ),
@@ -418,7 +457,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                               Icon(Icons.radar,
                                   size: 18,
                                   color: _showGeofenceRadius
-                                      ? zoneColor
+                                      ? zoneBorderColor
                                       : Colors.grey),
                               const SizedBox(width: 6),
                               Text(
@@ -429,7 +468,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: _showGeofenceRadius
-                                      ? zoneColor
+                                      ? zoneBorderColor
                                       : Colors.black54,
                                 ),
                               ),
