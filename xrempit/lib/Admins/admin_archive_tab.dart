@@ -22,7 +22,7 @@ class AdminArchiveTab extends StatefulWidget {
 class _AdminArchiveTabState extends State<AdminArchiveTab> {
   static const List<String> _statusFilters = [
     'All',
-    'Solved',
+    'Resolved',
     'Unresolved',
     'In Progress',
     'Pending',

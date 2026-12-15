@@ -11,7 +11,7 @@ const List<String> liveReportFilters = [
   'All',
   'Pending',
   'In Progress',
-  'Solved',
+  'Resolved',
   'Unresolved',
 ];
 

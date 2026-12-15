@@ -280,6 +280,7 @@ bool matchesAdminFilter(
       return normalizedStatus == 'in progress';
     case 'unresolved':
       return normalizedStatus == 'unresolved';
+    case 'resolved':
     case 'solved':
       return solved;
     case '>24h':

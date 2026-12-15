@@ -162,10 +162,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('reportPriorityRank orders Pending, In Progress, Unresolved, Solved', () {
+  test('reportPriorityRank orders Pending, In Progress, Unresolved, Resolved', () {
     expect(reportPriorityRank('Pending'), 0);
     expect(reportPriorityRank('In Progress'), 1);
     expect(reportPriorityRank('Unresolved'), 2);
+    expect(reportPriorityRank('Resolved'), 3);
     expect(reportPriorityRank('Solved'), 3);
   });
 
@@ -197,7 +198,7 @@ void main() {
     expect(fallbackColors.solved, const Color(0xFF059669));
   });
 
-  testWidgets('StatusPill renders IN PROGRESS and UNRESOLVED labels',
+  testWidgets('StatusPill renders IN PROGRESS, RESOLVED, and UNRESOLVED labels',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -206,6 +207,7 @@ void main() {
           body: Column(
             children: [
               StatusPill(status: 'In Progress'),
+              StatusPill(status: 'Resolved'),
               StatusPill(status: 'Unresolved'),
             ],
           ),
@@ -214,6 +216,7 @@ void main() {
     );
 
     expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.text('RESOLVED'), findsOneWidget);
     expect(find.text('UNRESOLVED'), findsOneWidget);
   });
 
@@ -272,7 +275,8 @@ void main() {
       matchesAdminFilter('>24h', 'Unresolved', isOlderThan24h: true),
       isTrue,
     );
-    expect(matchesReportFilter('Solved', 'Solved', 'Other'), isTrue);
+    expect(matchesReportFilter('Resolved', 'Resolved', 'Other'), isTrue);
+    expect(matchesReportFilter('Resolved', 'Solved', 'Other'), isTrue);
     expect(matchesReportFilter('In Progress', 'Pending', 'Other'), isFalse);
     expect(matchesCategoryFilter('Illegal Racing', 'Illegal Racing'), isTrue);
     expect(matchesCategoryFilter('Accident', 'Gathering'), isFalse);
@@ -431,8 +435,10 @@ void main() {
   test('adminAuditStatuses and buildAuditLogPayload produce expected schema', () {
     expect(
       adminAuditStatuses,
-      const ['Pending', 'In Progress', 'Solved', 'Unresolved'],
+      const ['Pending', 'In Progress', 'Resolved', 'Unresolved'],
     );
+    expect(normalizeAuditStatus('Solved'), 'Resolved');
+    expect(normalizeAuditStatus('Resolved'), 'Resolved');
 
     final payload = buildAuditLogPayload(
       fromStatus: 'Pending',
@@ -908,7 +914,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('LiveReportsView filters Pending, In Progress, Solved, Unresolved and enforces 24h cutoff at 320px',
+  testWidgets('LiveReportsView filters Pending, In Progress, Resolved, Unresolved and enforces 24h cutoff at 320px',
       (WidgetTester tester) async {
     final now = DateTime(2026, 12, 12, 12, 0);
     final reports = [
@@ -938,7 +944,7 @@ void main() {
         type: 'Accident',
         description: 'Cleared scene',
         location: 'Bayan Baru',
-        status: 'Solved',
+        status: 'Resolved',
         timestamp: now.subtract(const Duration(hours: 6)),
         hasServerTime: true,
       ),
@@ -985,7 +991,7 @@ void main() {
     expect(find.text('All (4)'), findsOneWidget);
     expect(find.text('Pending (1)'), findsOneWidget);
     expect(find.text('In Progress (1)'), findsOneWidget);
-    expect(find.text('Solved (1)'), findsOneWidget);
+    expect(find.text('Resolved (1)'), findsOneWidget);
     expect(find.text('Unresolved (1)'), findsOneWidget);
 
     // 25h-old case is excluded from Live Reports.
@@ -998,8 +1004,8 @@ void main() {
     expect(find.text('GAT0002'), findsOneWidget);
     expect(find.text('ILL0001'), findsNothing);
 
-    await tester.ensureVisible(find.text('Solved (1)'));
-    await tester.tap(find.text('Solved (1)'));
+    await tester.ensureVisible(find.text('Resolved (1)'));
+    await tester.tap(find.text('Resolved (1)'));
     await tester.pump();
     expect(find.text('ACC0003'), findsOneWidget);
     expect(find.text('GAT0002'), findsNothing);

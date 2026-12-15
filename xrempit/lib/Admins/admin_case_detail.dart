@@ -791,17 +791,14 @@ class _AdminAuditControlsCardState extends State<AdminAuditControlsCard> {
   @override
   void initState() {
     super.initState();
-    _selectedStatus = adminAuditStatuses.contains(widget.currentStatus)
-        ? widget.currentStatus
-        : 'Pending';
+    _selectedStatus = normalizeAuditStatus(widget.currentStatus);
   }
 
   @override
   void didUpdateWidget(covariant AdminAuditControlsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentStatus != widget.currentStatus &&
-        adminAuditStatuses.contains(widget.currentStatus)) {
-      _selectedStatus = widget.currentStatus;
+    if (oldWidget.currentStatus != widget.currentStatus) {
+      _selectedStatus = normalizeAuditStatus(widget.currentStatus);
     }
   }
 

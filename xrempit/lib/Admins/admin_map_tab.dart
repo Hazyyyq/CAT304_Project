@@ -32,7 +32,7 @@ class _AdminMapTabState extends State<AdminMapTab> {
     'All Active (incl. >24h)',
     '>24h Only',
     'In Progress',
-    'Solved',
+    'Resolved',
     'All',
   ];
 
