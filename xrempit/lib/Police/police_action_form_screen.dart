@@ -1,9 +1,13 @@
+import 'dart:typed_data';
+
+import 'package:camera/camera.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
+import '../Pages/camera_screen.dart';
 import '../Services/evidence_upload_service.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/fetch_report_service.dart';
@@ -115,14 +119,16 @@ class _PoliceActionFormScreenState extends State<PoliceActionFormScreen> {
   Future<void> _captureFromCamera() {
     return _runMediaPick(() async {
       if (widget.onCaptureCamera != null) return widget.onCaptureCamera!();
-      final picked = await _mediaService.pickImage(
-        ImageSource.camera,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 70,
+      final captured = await Navigator.push<({Uint8List bytes, String name})>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const CameraService(
+            resolution: ResolutionPreset.medium,
+          ),
+        ),
       );
-      if (picked == null) return null;
-      return EvidenceItem(name: picked.file.name, bytes: picked.bytes);
+      if (captured == null) return null;
+      return EvidenceItem(name: captured.name, bytes: captured.bytes);
     });
   }
 

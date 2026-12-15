@@ -3,7 +3,12 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 class CameraService extends StatefulWidget {
-  const CameraService({super.key});
+  final ResolutionPreset resolution;
+
+  const CameraService({
+    super.key,
+    this.resolution = ResolutionPreset.high,
+  });
 
   @override
   State<CameraService> createState() => _CameraServiceState();
@@ -47,6 +52,7 @@ class _CameraServiceState extends State<CameraService>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(title: const Text('Take Photo')),
       body: _buildUI(),
     );
   }
@@ -79,9 +85,9 @@ class _CameraServiceState extends State<CameraService>
                 Navigator.pop(context, (bytes: bytes, name: picture.name));
               },
               iconSize: 100,
-              icon: const Icon(
+              icon: Icon(
                 Icons.camera,
-                color: Colors.black,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
           ],
@@ -97,7 +103,7 @@ class _CameraServiceState extends State<CameraService>
 
       final controller = CameraController(
         detectedCameras.first,
-        ResolutionPreset.high,
+        widget.resolution,
       );
       await controller.initialize();
       if (!mounted) {
