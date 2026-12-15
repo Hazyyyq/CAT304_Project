@@ -1,11 +1,19 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../Components/report_block.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
+
+const List<String> liveReportFilters = [
+  'All',
+  'Pending',
+  'In Progress',
+  'Solved',
+  'Unresolved',
+];
 
 class ReportListScreen extends StatefulWidget {
   const ReportListScreen({super.key});
@@ -19,8 +27,6 @@ class _ReportListScreenState extends State<ReportListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final statusColors = XRempitStatusColors.of(context);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Live Reports'),
@@ -34,12 +40,156 @@ class _ReportListScreenState extends State<ReportListScreen> {
           child: StreamBuilder<QuerySnapshot>(
             stream: reportsRef.orderBy('Time', descending: true).snapshots(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text('Error loading reports: ${snapshot.error}'),
+                );
+              }
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
 
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return Center(
+              final reports = (snapshot.data?.docs ?? [])
+                  .map(AdminReportItem.fromFirestore)
+                  .toList();
+
+              return LiveReportsView(
+                reports: reports,
+                onRefresh: () async {
+                  setState(() {});
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LiveReportsView extends StatefulWidget {
+  final List<AdminReportItem> reports;
+  final Future<void> Function()? onRefresh;
+  final DateTime? nowOverride;
+
+  const LiveReportsView({
+    super.key,
+    required this.reports,
+    this.onRefresh,
+    this.nowOverride,
+  });
+
+  @override
+  State<LiveReportsView> createState() => _LiveReportsViewState();
+}
+
+class _LiveReportsViewState extends State<LiveReportsView> {
+  String _selectedFilter = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
+    final now = widget.nowOverride ?? DateTime.now();
+
+    final recentReports = widget.reports
+        .where((item) => !item.isOlderThan24h(now: now))
+        .toList();
+
+    recentReports.sort((a, b) {
+      final rankA = reportPriorityRank(a.status, a.type);
+      final rankB = reportPriorityRank(b.status, b.type);
+      if (rankA != rankB) return rankA.compareTo(rankB);
+      return b.timestamp.compareTo(a.timestamp);
+    });
+
+    final filteredReports = recentReports
+        .where(
+          (item) => matchesReportFilter(_selectedFilter, item.status, item.type),
+        )
+        .toList();
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            border: Border(
+              bottom: BorderSide(color: statusColors.cardBorder),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: liveReportFilters.map((filter) {
+                    final count = recentReports
+                        .where(
+                          (item) => matchesReportFilter(
+                            filter,
+                            item.status,
+                            item.type,
+                          ),
+                        )
+                        .length;
+                    final isSelected = _selectedFilter == filter;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('$filter ($count)'),
+                        selected: isSelected,
+                        selectedColor:
+                            theme.colorScheme.secondary.withValues(alpha: 0.16),
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? theme.colorScheme.secondary
+                              : theme.colorScheme.onSurface,
+                        ),
+                        side: BorderSide(
+                          color: isSelected
+                              ? theme.colorScheme.secondary
+                              : statusColors.cardBorder,
+                        ),
+                        onSelected: (_) {
+                          setState(() => _selectedFilter = filter);
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    Icons.schedule,
+                    size: 14,
+                    color: statusColors.mutedText,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Showing cases within the last 24h only',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: statusColors.mutedText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: filteredReports.isEmpty
+              ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -51,82 +201,49 @@ class _ReportListScreenState extends State<ReportListScreen> {
                           color: statusColors.mutedText,
                         ),
                         const SizedBox(height: 12),
-                        const Text(
-                          'No reports yet',
-                          style: TextStyle(
+                        Text(
+                          _selectedFilter == 'All'
+                              ? 'No recent reports'
+                              : 'No $_selectedFilter reports',
+                          style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Submitted incidents will appear here in real time.',
+                          _selectedFilter == 'All'
+                              ? 'Cases reported within the last 24 hours will appear here.'
+                              : 'No $_selectedFilter cases found within the last 24 hours.',
                           style: TextStyle(color: statusColors.mutedText),
                           textAlign: TextAlign.center,
                         ),
                       ],
                     ),
                   ),
-                );
-              }
-
-              final reports = snapshot.data!.docs.map((doc) {
-                final data = doc.data() as Map<String, dynamic>? ?? {};
-                final rawTime = data['Time'];
-                final DateTime timestamp =
-                    rawTime is Timestamp ? rawTime.toDate() : DateTime.now();
-                return {
-                  'ID': data['ID']?.toString() ?? doc.id,
-                  'reportId': doc.id,
-                  'type': data['Type']?.toString() ?? '',
-                  'description': data['Details']?.toString() ?? '',
-                  'timestamp': timestamp,
-                  'status': data['Status']?.toString() ?? 'Pending',
-                  'location': data['Location']?.toString() ?? '',
-                };
-              }).toList();
-
-              reports.sort((a, b) {
-                final rankA = reportPriorityRank(
-                  a['status'] as String,
-                  a['type'] as String,
-                );
-                final rankB = reportPriorityRank(
-                  b['status'] as String,
-                  b['type'] as String,
-                );
-                if (rankA != rankB) return rankA.compareTo(rankB);
-                return (b['timestamp'] as DateTime)
-                    .compareTo(a['timestamp'] as DateTime);
-              });
-
-              return RefreshIndicator(
-                onRefresh: () async {
-                  setState(() {});
-                },
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  itemCount: reports.length,
-                  itemBuilder: (context, index) {
-                    final report = reports[index];
-                    final timestamp = report['timestamp'] as DateTime;
-                    return ReportBlock(
-                      reportId: report['ID'] as String,
-                      title: report['type'] as String,
-                      description: report['description'] as String,
-                      date: DateFormat('yyyy-MM-dd').format(timestamp),
-                      time: DateFormat('HH:mm:ss').format(timestamp),
-                      status: report['status'] as String,
-                      location: report['location'] as String,
-                      type: report['type'] as String,
-                    );
-                  },
+                )
+              : RefreshIndicator(
+                  onRefresh: widget.onRefresh ?? () async {},
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    itemCount: filteredReports.length,
+                    itemBuilder: (context, index) {
+                      final report = filteredReports[index];
+                      return ReportBlock(
+                        reportId: report.reportId,
+                        title: report.type,
+                        description: report.description,
+                        date: DateFormat('yyyy-MM-dd').format(report.timestamp),
+                        time: DateFormat('HH:mm:ss').format(report.timestamp),
+                        status: report.status,
+                        location: report.location,
+                        type: report.type,
+                      );
+                    },
+                  ),
                 ),
-              );
-            },
-          ),
         ),
-      ),
+      ],
     );
   }
 }

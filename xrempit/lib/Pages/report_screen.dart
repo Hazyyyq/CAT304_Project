@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../Components/button_mng.dart';
 import '../Components/text_file_mng.dart';
+import '../Services/ai_detection_service.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/type_report_counter_service.dart';
@@ -36,6 +37,7 @@ class _ReportScreenState extends State<ReportScreen> {
   final TextEditingController locCtrl = TextEditingController();
 
   final MediaUploadService _mediaService = MediaUploadService();
+  final AiDetectionService _aiService = AiDetectionService();
   Uint8List? selectedImageBytes;
   String? selectedImageName;
 
@@ -78,8 +80,10 @@ class _ReportScreenState extends State<ReportScreen> {
     String type,
     String details,
     String location,
-    String reportId,
-  ) async {
+    String reportId, {
+    String imageURL = '',
+    List<String> aiViolations = const [],
+  }) async {
     final locDetails = await getCurrentLocation();
     debugPrint('Location fetched: $locDetails');
 
@@ -97,6 +101,8 @@ class _ReportScreenState extends State<ReportScreen> {
       'Type': type,
       'Username': userName,
       'UserID': userId,
+      if (imageURL.isNotEmpty) 'imageURL': imageURL,
+      if (aiViolations.isNotEmpty) 'aiViolations': aiViolations,
     });
 
     debugPrint('Report submitted successfully.');
@@ -132,6 +138,27 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() => isLoading = true);
 
     try {
+      String imageURL = '';
+      List<String> aiViolations = const [];
+      bool aiOffline = false;
+
+      if (selectedImageBytes != null) {
+        try {
+          final aiResult =
+              await _aiService.analyzeImageBytes(selectedImageBytes!);
+          imageURL = aiResult.annotatedImageDataUrl;
+          aiViolations = aiResult.violations;
+        } catch (e) {
+          debugPrint('AI scan skipped (server offline or error): $e');
+          aiOffline = true;
+          if (selectedImageBytes!.length <= 450000) {
+            imageURL = AiDetectionService.encodeBytesAsDataUrl(
+              selectedImageBytes!,
+            );
+          }
+        }
+      }
+
       final userInfo = await fetchUserInfo(user.uid);
       final reportId = await generateCustomReportId(category);
 
@@ -142,6 +169,8 @@ class _ReportScreenState extends State<ReportScreen> {
         details,
         location,
         reportId,
+        imageURL: imageURL,
+        aiViolations: aiViolations,
       );
 
       if (!mounted) return;
@@ -151,7 +180,15 @@ class _ReportScreenState extends State<ReportScreen> {
         selectedImageBytes = null;
         selectedImageName = null;
       });
-      _showDialogMessage('Report Submitted', 'Sighting $reportId has been logged.');
+      final summaryBuffer = StringBuffer('Sighting $reportId has been logged.');
+      if (aiViolations.isNotEmpty) {
+        summaryBuffer.write('\n\nDetected violations: ${aiViolations.join(', ')}');
+      } else if (aiOffline) {
+        summaryBuffer.write(
+          '\n\nNote: Local AI server was unreachable, so AI violation scanning was skipped.',
+        );
+      }
+      _showDialogMessage('Report Submitted', summaryBuffer.toString());
     } catch (e) {
       debugPrint('Error submitting report: $e');
       if (!mounted) return;
@@ -252,14 +289,24 @@ class _ReportScreenState extends State<ReportScreen> {
                       const SizedBox(height: 14),
                       Stack(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.memory(
-                              selectedImageBytes!,
-                              width: double.infinity,
-                              height: 240,
-                              cacheWidth: 600,
-                              fit: BoxFit.cover,
+                          Container(
+                            width: double.infinity,
+                            height: 300,
+                            decoration: BoxDecoration(
+                              color: statusColors.inputFill,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: statusColors.cardBorder,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                selectedImageBytes!,
+                                width: double.infinity,
+                                height: 300,
+                                fit: BoxFit.contain,
+                              ),
                             ),
                           ),
                           Positioned(
@@ -283,6 +330,14 @@ class _ReportScreenState extends State<ReportScreen> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'YOLO violation tags will be scanned automatically when submitted.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: statusColors.mutedText,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 22),

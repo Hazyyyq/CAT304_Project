@@ -16,7 +16,6 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusColors = XRempitStatusColors.of(context);
     final normalizedStatus = status.trim().toLowerCase();
-    final normalizedType = type.trim().toUpperCase();
 
     final Color bgColor = statusColors.colorForStatus(status, type: type);
 
@@ -28,9 +27,9 @@ class StatusPill extends StatelessWidget {
     } else if (normalizedStatus == 'in progress') {
       label = 'IN PROGRESS';
       icon = Icons.sync;
-    } else if (normalizedStatus == 'pending' && normalizedType == 'SOS') {
-      label = 'SOS';
-      icon = Icons.warning_amber_rounded;
+    } else if (normalizedStatus == 'unresolved') {
+      label = 'UNRESOLVED';
+      icon = Icons.report_off_outlined;
     } else {
       label = status.trim().isEmpty ? 'PENDING' : status.trim().toUpperCase();
       icon = Icons.schedule;

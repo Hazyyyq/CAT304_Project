@@ -45,6 +45,7 @@ dependencies:
   image_picker: ^1.1.2
   camera: ^0.12.2
   gal: ^2.3.0
+  http: ^1.2.2
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +72,7 @@ flutter:
 
   assets:
     - assets/icon/app_icon.png
+    - assets/dev/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
