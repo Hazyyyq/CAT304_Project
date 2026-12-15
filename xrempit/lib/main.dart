@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
+import 'Police/police_home_page.dart';
 import 'Components/dev_user_switcher.dart';
 import 'Components/xrempit_logo.dart';
 import 'Routes/app_routes.dart';
@@ -99,6 +100,11 @@ class XRempitApp extends StatelessWidget {
       case AppRoutes.profile:
         return MaterialPageRoute(
           builder: (_) => const UserProfilesScreen(),
+        );
+
+      case AppRoutes.policeHome:
+        return MaterialPageRoute(
+          builder: (_) => const PoliceHomePage(),
         );
 
       case AppRoutes.adminHome:

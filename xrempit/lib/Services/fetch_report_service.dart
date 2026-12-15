@@ -13,6 +13,10 @@ class ReportDetails {
   final GeoPoint? geoPoint;
   final String userId;
   final String username;
+  final String lastActionSummary;
+  final String lastActionBy;
+  final String lastActionBadge;
+  final DateTime? lastActionAt;
 
   ReportDetails({
     required this.docId,
@@ -25,22 +29,45 @@ class ReportDetails {
     this.geoPoint,
     this.userId = '',
     this.username = '',
+    this.lastActionSummary = '',
+    this.lastActionBy = '',
+    this.lastActionBadge = '',
+    this.lastActionAt,
   });
 
-  factory ReportDetails.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>? ?? {};
+  factory ReportDetails.fromMap(String docId, Map<String, dynamic> data) {
+    final rawTime = data['Time'];
+    final DateTime parsedTime = rawTime is Timestamp
+        ? rawTime.toDate()
+        : (rawTime is DateTime ? rawTime : DateTime.now());
+
+    final rawActionAt = data['lastActionAt'];
+    final DateTime? parsedActionAt = rawActionAt is Timestamp
+        ? rawActionAt.toDate()
+        : (rawActionAt is DateTime ? rawActionAt : null);
+
+    final rawGeo = data['GeoPoint'];
     return ReportDetails(
-      docId: doc.id,
-      reportId: data['ID'] ?? '',
-      description: data['Details'] ?? '',
-      location: data['Location'] ?? '',
-      status: data['Status'] ?? '',
-      type: data['Type'] ?? '',
-      timestamp: (data['Time'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      geoPoint: data['GeoPoint'] as GeoPoint?,
-      userId: data['UserID'] ?? '',
-      username: data['Username'] ?? '',
+      docId: docId,
+      reportId: data['ID']?.toString() ?? '',
+      description: data['Details']?.toString() ?? '',
+      location: data['Location']?.toString() ?? '',
+      status: data['Status']?.toString() ?? '',
+      type: data['Type']?.toString() ?? '',
+      timestamp: parsedTime,
+      geoPoint: rawGeo is GeoPoint ? rawGeo : null,
+      userId: data['UserID']?.toString() ?? '',
+      username: data['Username']?.toString() ?? '',
+      lastActionSummary: data['lastActionSummary']?.toString() ?? '',
+      lastActionBy: data['lastActionBy']?.toString() ?? '',
+      lastActionBadge: data['lastActionBadge']?.toString() ?? '',
+      lastActionAt: parsedActionAt,
     );
+  }
+
+  factory ReportDetails.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? const {};
+    return ReportDetails.fromMap(doc.id, data);
   }
 }
 
