@@ -149,7 +149,7 @@ class _ReportScreenState extends State<ReportScreen> {
           imageURL = aiResult.annotatedImageDataUrl;
           aiViolations = aiResult.violations;
         } catch (e) {
-          debugPrint('AI scan skipped (server offline or error): $e');
+          debugPrint('AI scan skipped: $e');
           aiOffline = true;
           if (selectedImageBytes!.length <= 450000) {
             imageURL = AiDetectionService.encodeBytesAsDataUrl(
@@ -185,7 +185,7 @@ class _ReportScreenState extends State<ReportScreen> {
         summaryBuffer.write('\n\nDetected violations: ${aiViolations.join(', ')}');
       } else if (aiOffline) {
         summaryBuffer.write(
-          '\n\nNote: Local AI server was unreachable, so AI violation scanning was skipped.',
+          '\n\nNote: AI server was unreachable, so AI violation scanning was skipped.',
         );
       }
       _showDialogMessage('Report Submitted', summaryBuffer.toString());
@@ -333,7 +333,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'YOLO violation tags will be scanned automatically when submitted.',
+                        'AI violation tags will be scanned automatically with your YOLO model (Gemini fallback).',
                         style: TextStyle(
                           fontSize: 12,
                           color: statusColors.mutedText,
