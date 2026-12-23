@@ -86,15 +86,17 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
       final tagText = result.violations.isEmpty
           ? 'No violations detected.'
           : 'Tags: ${result.violations.join(', ')}';
+      final engine =
+          result.provider == 'gemini' ? 'Gemini AI (fallback)' : 'YOLO';
       messenger.showSnackBar(
-        SnackBar(content: Text('YOLO scan complete. $tagText')),
+        SnackBar(content: Text('$engine scan complete. $tagText')),
       );
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'AI scan failed (make sure ai_server is running on ${_aiService.baseUrl}): $e',
+            'AI scan failed: $e',
           ),
         ),
       );
@@ -131,15 +133,17 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
       final tagText = result.violations.isEmpty
           ? 'No violations detected.'
           : 'Tags: ${result.violations.join(', ')}';
+      final engine =
+          result.provider == 'gemini' ? 'Gemini AI (fallback)' : 'YOLO';
       messenger.showSnackBar(
-        SnackBar(content: Text('YOLO re-scan complete. $tagText')),
+        SnackBar(content: Text('$engine re-scan complete. $tagText')),
       );
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'AI re-scan failed (make sure ai_server is running on ${_aiService.baseUrl}): $e',
+            'AI re-scan failed: $e',
           ),
         ),
       );
@@ -439,7 +443,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                             const LinearProgressIndicator(),
                             const SizedBox(height: 6),
                             Text(
-                              'Running YOLO violation scan...',
+                              'Running AI violation scan...',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: statusColors.mutedText,

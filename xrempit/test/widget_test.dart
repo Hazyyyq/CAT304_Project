@@ -1116,10 +1116,15 @@ void main() {
     );
   });
 
-  test('AiDetectionService.analyzeImageBytes parses YOLO API response',
+  test('AiDetectionService.analyzeImageBytes uses YOLO primary server first',
       () async {
+    var geminiCalled = false;
     final mockClient = MockClient((request) async {
-      expect(request.url.toString(), 'http://127.0.0.1:8000/analyze');
+      if (request.url.host.contains('generativelanguage.googleapis.com')) {
+        geminiCalled = true;
+        return http.Response('{}', 500);
+      }
+      expect(request.url.toString(), 'https://my-yolo.hf.space/analyze');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['imageBase64'], isNotEmpty);
       expect(body['conf'], 0.4);
@@ -1131,23 +1136,292 @@ void main() {
             {'className': 'without-helmet', 'confidence': 0.89},
             {'className': 'wheelie', 'confidence': 0.94},
           ],
-          'annotatedImageDataUrl': 'data:image/jpeg;base64,AAAA',
+          'annotatedImageDataUrl': 'data:image/jpeg;base64,YOLO',
         }),
         200,
       );
     });
 
-    final service = AiDetectionService(baseUrl: 'http://127.0.0.1:8000');
+    final service = AiDetectionService(
+      baseUrl: 'https://my-yolo.hf.space',
+      apiKey: 'test-gemini-key',
+      annotator: (_, _) async => 'data:image/png;base64,GEMINI',
+    );
     final result = await service.analyzeImageBytes(
       Uint8List.fromList([1, 2, 3, 4]),
+      conf: 0.4,
       client: mockClient,
     );
 
+    expect(geminiCalled, isFalse);
+    expect(result.provider, 'yolo');
+    expect(result.violations, ['No Helmet', 'Wheelie']);
+    expect(result.detections.length, 2);
+    expect(result.annotatedImageDataUrl, 'data:image/jpeg;base64,YOLO');
+  });
+
+  test('AiDetectionService.analyzeImageBytes falls back to Gemini when YOLO fails',
+      () async {
+    final mockClient = MockClient((request) async {
+      if (request.url.toString() == 'http://127.0.0.1:8000/analyze') {
+        return http.Response('{"error": "offline"}', 503);
+      }
+      expect(
+        request.url.toString(),
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+      );
+      expect(request.headers['x-goog-api-key'], 'test-gemini-key');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final generationConfig =
+          body['generationConfig'] as Map<String, dynamic>;
+      expect(generationConfig['responseMimeType'], 'application/json');
+
+      final parts =
+          ((body['contents'] as List).first as Map<String, dynamic>)['parts']
+              as List;
+      final inlineData = (parts[1] as Map<String, dynamic>)['inline_data']
+          as Map<String, dynamic>;
+      expect(inlineData['mime_type'], 'image/png');
+      expect(inlineData['data'], isNotEmpty);
+
+      return http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {
+                    'text': jsonEncode({
+                      'detections': [
+                        {
+                          'className': 'without-helmet',
+                          'confidence': 0.89,
+                          'box_2d': [100, 150, 400, 450],
+                        },
+                        {
+                          'className': 'wheelie',
+                          'confidence': 0.94,
+                          'box_2d': [200, 100, 900, 850],
+                        },
+                        {
+                          'className': 'gathering',
+                          'confidence': 0.25,
+                          'box_2d': [0, 0, 1000, 1000],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final service = AiDetectionService(
+      baseUrl: 'http://127.0.0.1:8000',
+      apiKey: 'test-gemini-key',
+      annotator: (_, _) async => 'data:image/png;base64,AAAA',
+    );
+    final result = await service.analyzeImageBytes(
+      Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+      conf: 0.4,
+      client: mockClient,
+    );
+
+    expect(result.provider, 'gemini');
     expect(result.violations, ['No Helmet', 'Wheelie']);
     expect(result.detections.length, 2);
     expect(result.detections.first.className, 'without-helmet');
     expect(result.detections.first.confidence, 0.89);
-    expect(result.annotatedImageDataUrl, 'data:image/jpeg;base64,AAAA');
+    expect(result.detections.first.box2d, [100.0, 150.0, 400.0, 450.0]);
+    expect(result.annotatedImageDataUrl, 'data:image/png;base64,AAAA');
+  });
+
+  test('AiDetectionService.analyzeImageUrl uses YOLO primary and falls back to Gemini on data URIs',
+      () async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    var yoloFail = false;
+    final mockClient = MockClient((request) async {
+      expect(request.method, 'POST');
+      if (request.url.path == '/analyze') {
+        if (yoloFail) {
+          return http.Response('{"error": "down"}', 503);
+        }
+        return http.Response(
+          jsonEncode({
+            'violations': ['Wheelie'],
+            'detections': [
+              {'className': 'wheelie', 'confidence': 0.9},
+            ],
+            'annotatedImageDataUrl': samplePngDataUri,
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {
+                    'text': jsonEncode({
+                      'detections': [
+                        {
+                          'className': 'motorcycle',
+                          'confidence': 0.92,
+                          'box_2d': [100, 100, 900, 900],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final service = AiDetectionService(
+      baseUrl: 'http://127.0.0.1:8000',
+      apiKey: 'test-gemini-key',
+      annotator: (_, _) async => samplePngDataUri,
+    );
+
+    final yoloResult = await service.analyzeImageUrl(
+      samplePngDataUri,
+      client: mockClient,
+    );
+    expect(yoloResult.provider, 'yolo');
+    expect(yoloResult.violations, ['Wheelie']);
+
+    yoloFail = true;
+    final fallbackResult = await service.analyzeImageUrl(
+      samplePngDataUri,
+      client: mockClient,
+    );
+    expect(fallbackResult.provider, 'gemini');
+    expect(fallbackResult.violations, ['No Side Mirror', 'No License Plate']);
+    expect(fallbackResult.detections.single.className, 'motorcycle');
+  });
+
+  test('parseGeminiConfigJson, assetLoader, and missing fallback key errors work',
+      () async {
+    final parsed = parseGeminiConfigJson(
+      '{"apiKey": "local-key-123", "model": "gemini-2.5-pro"}',
+    );
+    expect(parsed.apiKey, 'local-key-123');
+    expect(parsed.model, 'gemini-2.5-pro');
+
+    final invalid = parseGeminiConfigJson('{bad json');
+    expect(invalid.apiKey, '');
+    expect(invalid.model, '');
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/analyze') {
+        return http.Response('{"error": "offline"}', 503);
+      }
+      expect(
+        request.url.toString(),
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent',
+      );
+      expect(request.headers['x-goog-api-key'], 'local-key-123');
+      return http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': '{"detections": []}'},
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final service = AiDetectionService(
+      baseUrl: 'http://127.0.0.1:8000',
+      assetLoader: (_) async =>
+          '{"apiKey": "local-key-123", "model": "gemini-2.5-pro"}',
+      annotator: (_, _) async => '',
+    );
+    final result = await service.analyzeImageBytes(
+      Uint8List.fromList([1, 2, 3, 4]),
+      client: mockClient,
+    );
+    expect(result.provider, 'gemini');
+    expect(result.violations, isEmpty);
+
+    final unconfigured = AiDetectionService(
+      baseUrl: 'http://127.0.0.1:8000',
+      assetLoader: (_) async => throw Exception('asset missing'),
+    );
+    await expectLater(
+      unconfigured.analyzeImageBytes(
+        Uint8List.fromList([1, 2, 3, 4]),
+        client: mockClient,
+      ),
+      throwsA(
+        isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          contains('Gemini API key not configured'),
+        ),
+      ),
+    );
+
+    final yoloOnly = AiDetectionService(
+      baseUrl: 'http://127.0.0.1:8000',
+      enableGeminiFallback: false,
+      apiKey: 'local-key-123',
+    );
+    await expectLater(
+      yoloOnly.analyzeImageBytes(
+        Uint8List.fromList([1, 2, 3, 4]),
+        client: mockClient,
+      ),
+      throwsA(
+        isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          contains('offline'),
+        ),
+      ),
+    );
+  });
+
+  testWidgets('annotateImageWithBoxes renders a valid PNG data URI with boxes',
+      (WidgetTester tester) async {
+    final pngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+    );
+
+    final dataUrl = await tester.runAsync(
+      () => annotateImageWithBoxes(
+        pngBytes,
+        const [
+          AiDetectionItem(
+            className: 'wheelie',
+            confidence: 0.91,
+            box2d: [100, 100, 900, 900],
+          ),
+        ],
+      ),
+    );
+
+    expect(dataUrl, isNotNull);
+    expect(dataUrl, startsWith('data:image/png;base64,'));
+    expect(ReportImagePreview.tryDecodeDataImage(dataUrl!), isNotNull);
   });
 
   test('buildXRempitTileLayer omits deprecated OSM subdomains and sets package User-Agent', () {
