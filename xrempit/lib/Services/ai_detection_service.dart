@@ -19,7 +19,7 @@ const int kMaxAnnotatedDataUrlBase64Len = 600000;
 
 /// Paste your deployed Hugging Face Spaces (or Cloud Run) YOLO server URL here
 /// once live, e.g. 'https://your-name-xrempit-ai.hf.space'.
-const String kDeployedYoloServerUrl = '';
+const String kDeployedYoloServerUrl = 'https://cat304-project.onrender.com';
 
 String get defaultAiServerUrl {
   const configured = String.fromEnvironment('AI_SERVER_URL');
@@ -418,7 +418,7 @@ class AiDetectionService {
   AiDetectionService({
     String? baseUrl,
     this.enableGeminiFallback = true,
-    this.yoloTimeout = const Duration(seconds: 60),
+    this.yoloTimeout = const Duration(seconds: 75),
     this.timeout = const Duration(seconds: 45),
     String? apiKey,
     String? model,
