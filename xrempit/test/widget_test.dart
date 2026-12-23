@@ -6,18 +6,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'package:xrempit/Admins/admin_archive_tab.dart';
 import 'package:xrempit/Admins/admin_case_detail.dart';
+import 'package:xrempit/Admins/admin_home.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
+import 'package:xrempit/Components/map_tile_layer.dart';
 import 'package:xrempit/Components/profile_block.dart';
+import 'package:xrempit/Components/proximity_alert_dialog.dart';
 import 'package:xrempit/Components/report_block.dart';
 import 'package:xrempit/Components/report_image_preview.dart';
 import 'package:xrempit/Components/status_pill.dart';
 import 'package:xrempit/Components/text_file_mng.dart';
 import 'package:xrempit/Components/xrempit_logo.dart';
+import 'package:xrempit/Pages/comment_screen.dart';
 import 'package:xrempit/Pages/heatmap_screen.dart';
 import 'package:xrempit/Pages/login_screen.dart';
 import 'package:xrempit/Pages/report_list_screen.dart';
@@ -26,6 +31,8 @@ import 'package:xrempit/Services/admin_audit_service.dart';
 import 'package:xrempit/Services/ai_detection_service.dart';
 import 'package:xrempit/Services/comment_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
+import 'package:xrempit/Services/proximity_alert_service.dart';
+import 'package:xrempit/Services/report_media_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
 import 'package:xrempit/main.dart';
 
@@ -160,10 +167,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('reportPriorityRank orders Pending, In Progress, Unresolved, Solved', () {
+  test('reportPriorityRank orders Pending, In Progress, Unresolved, Resolved', () {
     expect(reportPriorityRank('Pending'), 0);
     expect(reportPriorityRank('In Progress'), 1);
     expect(reportPriorityRank('Unresolved'), 2);
+    expect(reportPriorityRank('Resolved'), 3);
     expect(reportPriorityRank('Solved'), 3);
   });
 
@@ -195,7 +203,7 @@ void main() {
     expect(fallbackColors.solved, const Color(0xFF059669));
   });
 
-  testWidgets('StatusPill renders IN PROGRESS and UNRESOLVED labels',
+  testWidgets('StatusPill renders IN PROGRESS, RESOLVED, and UNRESOLVED labels',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -204,6 +212,7 @@ void main() {
           body: Column(
             children: [
               StatusPill(status: 'In Progress'),
+              StatusPill(status: 'Resolved'),
               StatusPill(status: 'Unresolved'),
             ],
           ),
@@ -212,6 +221,7 @@ void main() {
     );
 
     expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.text('RESOLVED'), findsOneWidget);
     expect(find.text('UNRESOLVED'), findsOneWidget);
   });
 
@@ -270,7 +280,8 @@ void main() {
       matchesAdminFilter('>24h', 'Unresolved', isOlderThan24h: true),
       isTrue,
     );
-    expect(matchesReportFilter('Solved', 'Solved', 'Other'), isTrue);
+    expect(matchesReportFilter('Resolved', 'Resolved', 'Other'), isTrue);
+    expect(matchesReportFilter('Resolved', 'Solved', 'Other'), isTrue);
     expect(matchesReportFilter('In Progress', 'Pending', 'Other'), isFalse);
     expect(matchesCategoryFilter('Illegal Racing', 'Illegal Racing'), isTrue);
     expect(matchesCategoryFilter('Accident', 'Gathering'), isFalse);
@@ -429,8 +440,10 @@ void main() {
   test('adminAuditStatuses and buildAuditLogPayload produce expected schema', () {
     expect(
       adminAuditStatuses,
-      const ['Pending', 'In Progress', 'Solved', 'Unresolved'],
+      const ['Pending', 'In Progress', 'Resolved', 'Unresolved'],
     );
+    expect(normalizeAuditStatus('Solved'), 'Resolved');
+    expect(normalizeAuditStatus('Resolved'), 'Resolved');
 
     final payload = buildAuditLogPayload(
       fromStatus: 'Pending',
@@ -906,7 +919,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('LiveReportsView filters Pending, In Progress, Solved, Unresolved and enforces 24h cutoff at 320px',
+  testWidgets('LiveReportsView filters Pending, In Progress, Resolved, Unresolved and enforces 24h cutoff at 320px',
       (WidgetTester tester) async {
     final now = DateTime(2026, 12, 12, 12, 0);
     final reports = [
@@ -936,7 +949,7 @@ void main() {
         type: 'Accident',
         description: 'Cleared scene',
         location: 'Bayan Baru',
-        status: 'Solved',
+        status: 'Resolved',
         timestamp: now.subtract(const Duration(hours: 6)),
         hasServerTime: true,
       ),
@@ -983,7 +996,7 @@ void main() {
     expect(find.text('All (4)'), findsOneWidget);
     expect(find.text('Pending (1)'), findsOneWidget);
     expect(find.text('In Progress (1)'), findsOneWidget);
-    expect(find.text('Solved (1)'), findsOneWidget);
+    expect(find.text('Resolved (1)'), findsOneWidget);
     expect(find.text('Unresolved (1)'), findsOneWidget);
 
     // 25h-old case is excluded from Live Reports.
@@ -996,8 +1009,8 @@ void main() {
     expect(find.text('GAT0002'), findsOneWidget);
     expect(find.text('ILL0001'), findsNothing);
 
-    await tester.ensureVisible(find.text('Solved (1)'));
-    await tester.tap(find.text('Solved (1)'));
+    await tester.ensureVisible(find.text('Resolved (1)'));
+    await tester.tap(find.text('Resolved (1)'));
     await tester.pump();
     expect(find.text('ACC0003'), findsOneWidget);
     expect(find.text('GAT0002'), findsNothing);
@@ -1409,5 +1422,392 @@ void main() {
     expect(dataUrl, isNotNull);
     expect(dataUrl, startsWith('data:image/png;base64,'));
     expect(ReportImagePreview.tryDecodeDataImage(dataUrl!), isNotNull);
+  });
+
+  test('buildXRempitTileLayer omits deprecated OSM subdomains and sets package User-Agent', () {
+    final layer = buildXRempitTileLayer();
+
+    expect(layer.urlTemplate, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    expect(layer.urlTemplate!.contains('{s}'), isFalse);
+    expect(
+      layer.tileProvider.headers['User-Agent'],
+      'flutter_map (com.example.xrempit)',
+    );
+  });
+
+  test('AdminReportItem bridges Police lastAction summary fields', () {
+    final ts = Timestamp.fromDate(DateTime(2026, 12, 15, 21, 0));
+    final item = AdminReportItem.fromMap('doc-police', {
+      'ID': 'ILL0010',
+      'Type': 'Illegal Racing',
+      'Status': 'Resolved',
+      'lastActionBy': 'Insp. Johan',
+      'lastActionBadge': 'PDRM-1042',
+      'lastActionSummary': 'Roadblock cleared 4 motorcycles',
+      'lastActionAt': ts,
+    });
+
+    expect(item.isSolved, isTrue);
+    expect(item.assignedOfficer, 'Insp. Johan (PDRM-1042)');
+    expect(item.officerNote, 'Roadblock cleared 4 motorcycles');
+    expect(item.updatedAt, ts.toDate());
+    expect(item.updatedBy, 'Insp. Johan');
+  });
+
+  testWidgets('ReportImagePreview updates cached memory bytes when url changes',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: samplePngDataUri),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: ReportImagePreview(url: 'invalid-url'),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Unable to load image preview.'), findsOneWidget);
+  });
+
+  test('ReportMediaService parses media refs and decodes data URIs', () {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    expect(ReportMediaService.isMediaRef('report_media:abc123'), isTrue);
+    expect(ReportMediaService.isMediaRef('https://example.com/a.jpg'), isFalse);
+    expect(
+      ReportMediaService.extractMediaDocId(' report_media:abc123 '),
+      'abc123',
+    );
+    expect(ReportMediaService.extractMediaDocId('report_media:'), isNull);
+    expect(ReportMediaService.decodeDataImage(samplePngDataUri), isNotNull);
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('report_media:abc123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('evidence:ev123'),
+      isTrue,
+    );
+    expect(
+      ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
+      isFalse,
+    );
+  });
+
+  testWidgets(
+      'AdminHomePage centers three section tabs, searches Live Queue, fits 320px width, and opens profile',
+      (WidgetTester tester) async {
+    final sampleReports = [
+      AdminReportItem(
+        docId: 'r1',
+        reportId: 'ILL0001',
+        type: 'Illegal Racing',
+        description: 'Convoy spotted',
+        location: 'Gelugor',
+        status: 'Pending',
+        timestamp: DateTime(2026, 12, 16, 1, 0),
+        hasServerTime: true,
+        username: 'Ali',
+        imageURL:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+      ),
+      AdminReportItem(
+        docId: 'r2',
+        reportId: 'GAT0002',
+        type: 'Gathering',
+        description: 'Loud exhaust meet',
+        location: 'Bayan Lepas',
+        status: 'In Progress',
+        timestamp: DateTime(2026, 12, 16, 1, 15),
+        hasServerTime: true,
+        username: 'Bala',
+      ),
+    ];
+
+    // Wide desktop width: HQ Map tab should sit centered horizontally.
+    tester.view.physicalSize = const Size(1024, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: AdminHomePage(
+          reportsStream: Stream.value(sampleReports),
+          profileScreen: const Scaffold(body: Center(child: Text('PROFILE_STUB'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.tabAlignment, TabAlignment.center);
+    expect(find.text('Live Queue'), findsOneWidget);
+    expect(find.text('HQ Map'), findsOneWidget);
+    expect(find.text('Record Archive'), findsOneWidget);
+
+    final mapTabCenterX = tester.getCenter(find.text('HQ Map')).dx;
+    expect(mapTabCenterX, greaterThan(450));
+    expect(mapTabCenterX, lessThan(574));
+
+    expect(find.byType(ReportImagePreview), findsOneWidget);
+    final previewCenter = tester.getCenter(find.byType(ReportImagePreview));
+    final idCenter = tester.getCenter(find.text('ILL0001'));
+    expect(previewCenter.dx, greaterThan(idCenter.dx));
+
+    // Search Live Queue by location, verify unmatched query message, and clear.
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('GAT0002'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Gelugor');
+    await tester.pumpAndSettle();
+    expect(find.text('ILL0001'), findsOneWidget);
+    expect(find.text('GAT0002'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'Nonexistent');
+    await tester.pumpAndSettle();
+    expect(find.text('No reports match "Nonexistent"'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('GAT0002'), findsOneWidget);
+
+    // Tap Profile button and verify navigation.
+    await tester.tap(find.byIcon(Icons.account_circle_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('PROFILE_STUB'), findsOneWidget);
+
+    // Pop back cleanly before testing 320px narrow mobile width.
+    Navigator.of(tester.element(find.text('PROFILE_STUB'))).pop();
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(320, 720);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ReportSubmissionDialog renders submitted image preview cleanly at 320px',
+      (WidgetTester tester) async {
+    final samplePngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+    );
+
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: ReportSubmissionDialog(
+            title: 'Report Submitted',
+            message: 'Sighting ILL0032 has been logged.',
+            previewBytes: samplePngBytes,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report Submitted'), findsOneWidget);
+    expect(find.text('Sighting ILL0032 has been logged.'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ReportBlock and CommentCaseHeader show right-side image preview cleanly at 320px',
+      (WidgetTester tester) async {
+    const samplePngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
+
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                CommentCaseHeader(
+                  reportId: 'ILL0033',
+                  title: 'Illegal Racing',
+                  status: 'Pending',
+                  location: 'Gelugor Highway',
+                  description: 'Racing convoy near toll',
+                  reportedAt: '2026-12-16 · 03:00',
+                  imageUrl: samplePngDataUri,
+                ),
+                ReportBlock(
+                  reportId: 'ILL0034',
+                  title: 'Gathering',
+                  description: 'Motorbikes blocking lane',
+                  date: '2026-12-16',
+                  status: 'In Progress',
+                  location: 'Bayan Baru',
+                  time: '03:15:00',
+                  type: 'Gathering',
+                  imageUrl: samplePngDataUri,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReportImagePreview), findsNWidgets(2));
+    final headerPreviewCenter =
+        tester.getCenter(find.byType(ReportImagePreview).first);
+    final headerIdCenter = tester.getCenter(find.text('ILL0033'));
+    expect(headerPreviewCenter.dx, greaterThan(headerIdCenter.dx));
+
+    final cardPreviewCenter =
+        tester.getCenter(find.byType(ReportImagePreview).last);
+    final cardIdCenter = tester.getCenter(find.text('ILL0034'));
+    expect(cardPreviewCenter.dx, greaterThan(cardIdCenter.dx));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ProximityAlertDialog dismisses via Acknowledge button and 3s auto-close countdown',
+      (WidgetTester tester) async {
+    const hotspot = NearbyHotspot(
+      docId: 'doc-1',
+      reportId: 'GAT0035',
+      type: 'Gathering',
+      details: 'jump',
+      locationName: 'Gelugor',
+      status: 'Pending',
+      coordinates: LatLng(5.3542, 100.3008),
+      distanceKm: 0.71,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  ProximityAlertDialog.show(
+                    context: context,
+                    newlyEnteredHotspots: const [hotspot],
+                    onLocateNearest: () {},
+                  );
+                },
+                child: const Text('Trigger Alert'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 1. Manual Acknowledge dismisses immediately at 1s countdown state.
+    await tester.tap(find.text('Trigger Alert'));
+    await tester.pump();
+    expect(find.text('PROXIMITY SAFETY ALERT'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Acknowledge (1s)'), findsOneWidget);
+    await tester.tap(find.text('Acknowledge (1s)'));
+    await tester.pumpAndSettle();
+    expect(find.text('PROXIMITY SAFETY ALERT'), findsNothing);
+
+    // 2. Re-open and verify automatic 3s countdown closes dialog cleanly.
+    await tester.tap(find.text('Trigger Alert'));
+    await tester.pump();
+    expect(find.text('PROXIMITY SAFETY ALERT'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('PROXIMITY SAFETY ALERT'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DevUserSwitcherOverlay controls Simulate GPS dev mode visibility',
+      (WidgetTester tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    bool? resolvedFlag;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        home: DevUserSwitcherOverlay(
+          enabled: false,
+          simulateGpsEnabled: false,
+          navigatorKey: navKey,
+          child: Builder(
+            builder: (context) {
+              resolvedFlag = DevUserSwitcherOverlay.isSimulateGpsEnabled(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(resolvedFlag, isFalse);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        home: DevUserSwitcherOverlay(
+          enabled: true,
+          simulateGpsEnabled: true,
+          navigatorKey: navKey,
+          initialPresets: const [],
+          currentEmailOverride: 'civ1@test.com',
+          child: Builder(
+            builder: (context) {
+              resolvedFlag = DevUserSwitcherOverlay.isSimulateGpsEnabled(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(resolvedFlag, isTrue);
+  });
+
+  test('AiDetectionService detects image MIME type and ReportMediaService keeps compact data URLs inline',
+      () async {
+    final pngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+    );
+    final jpgBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+
+    final pngDataUrl = AiDetectionService.encodeBytesAsDataUrl(pngBytes);
+    final jpgDataUrl = AiDetectionService.encodeBytesAsDataUrl(jpgBytes);
+
+    expect(pngDataUrl, startsWith('data:image/png;base64,'));
+    expect(jpgDataUrl, startsWith('data:image/jpeg;base64,'));
+
+    final storedInline = await ReportMediaService().storeImageDataUrl(
+      pngDataUrl,
+      reportId: 'ILL0036',
+    );
+    expect(storedInline, pngDataUrl);
   });
 }

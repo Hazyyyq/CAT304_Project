@@ -90,6 +90,7 @@ List<DevUserPreset> parseDevUserPresets(String rawJson) {
 
 class DevUserSwitcherOverlay extends StatefulWidget {
   final bool enabled;
+  final bool simulateGpsEnabled;
   final GlobalKey<NavigatorState> navigatorKey;
   final GlobalKey<ScaffoldMessengerState>? messengerKey;
   final Widget child;
@@ -101,6 +102,7 @@ class DevUserSwitcherOverlay extends StatefulWidget {
   const DevUserSwitcherOverlay({
     super.key,
     required this.enabled,
+    this.simulateGpsEnabled = false,
     required this.navigatorKey,
     this.messengerKey,
     required this.child,
@@ -109,6 +111,13 @@ class DevUserSwitcherOverlay extends StatefulWidget {
     this.onSelectPreset,
     this.onSignOut,
   });
+
+  static bool isSimulateGpsEnabled(BuildContext context) {
+    if (!kDebugMode) return false;
+    final overlay =
+        context.findAncestorWidgetOfExactType<DevUserSwitcherOverlay>();
+    return overlay?.simulateGpsEnabled ?? false;
+  }
 
   @override
   State<DevUserSwitcherOverlay> createState() => _DevUserSwitcherOverlayState();

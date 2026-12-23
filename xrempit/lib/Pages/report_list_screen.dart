@@ -11,7 +11,7 @@ const List<String> liveReportFilters = [
   'All',
   'Pending',
   'In Progress',
-  'Solved',
+  'Resolved',
   'Unresolved',
 ];
 
@@ -24,6 +24,23 @@ class ReportListScreen extends StatefulWidget {
 
 class _ReportListScreenState extends State<ReportListScreen> {
   final reportsRef = firestoreDb.collection('reports');
+  late Stream<QuerySnapshot> _reportsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportsStream = _createRecentReportsStream();
+  }
+
+  Stream<QuerySnapshot> _createRecentReportsStream() {
+    final cutoff = Timestamp.fromDate(
+      DateTime.now().subtract(const Duration(hours: 24)),
+    );
+    return reportsRef
+        .where('Time', isGreaterThanOrEqualTo: cutoff)
+        .orderBy('Time', descending: true)
+        .snapshots();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,14 +55,15 @@ class _ReportListScreenState extends State<ReportListScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: StreamBuilder<QuerySnapshot>(
-            stream: reportsRef.orderBy('Time', descending: true).snapshots(),
+            stream: _reportsStream,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
                   child: Text('Error loading reports: ${snapshot.error}'),
                 );
               }
-              if (snapshot.connectionState == ConnectionState.waiting) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
 
@@ -56,7 +74,9 @@ class _ReportListScreenState extends State<ReportListScreen> {
               return LiveReportsView(
                 reports: reports,
                 onRefresh: () async {
-                  setState(() {});
+                  setState(() {
+                    _reportsStream = _createRecentReportsStream();
+                  });
                 },
               );
             },
@@ -238,6 +258,7 @@ class _LiveReportsViewState extends State<LiveReportsView> {
                         status: report.status,
                         location: report.location,
                         type: report.type,
+                        imageUrl: report.imageURL,
                       );
                     },
                   ),

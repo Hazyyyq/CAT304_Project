@@ -22,7 +22,7 @@ class StatusPill extends StatelessWidget {
     final String label;
     final IconData icon;
     if (normalizedStatus == 'solved' || normalizedStatus == 'resolved') {
-      label = 'SOLVED';
+      label = 'RESOLVED';
       icon = Icons.check_circle_outline;
     } else if (normalizedStatus == 'in progress') {
       label = 'IN PROGRESS';
@@ -41,21 +41,24 @@ class StatusPill extends StatelessWidget {
         color: bgColor,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: Colors.white),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

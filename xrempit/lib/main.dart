@@ -8,6 +8,7 @@ import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
 import 'Components/dev_user_switcher.dart';
 import 'Components/xrempit_logo.dart';
+import 'Police/police_home_page.dart';
 import 'Routes/app_routes.dart';
 import 'Services/auth_service.dart';
 import 'Services/firestore_service.dart';
@@ -17,8 +18,10 @@ import 'Pages/report_screen.dart';
 import 'Pages/report_list_screen.dart';
 import 'Pages/heatmap_screen.dart';
 
-/// Set to `false` to disable the development user switcher menu everywhere.
-const bool kEnableDevUserSwitcher = true;
+/// Set to `false` to disable all development tools (user switcher & Simulate GPS).
+const bool kEnableDevMode = true;
+const bool kEnableDevUserSwitcher = kEnableDevMode;
+const bool kEnableDevSimulateGps = kEnableDevMode;
 
 final GlobalKey<NavigatorState> xrempitNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> xrempitMessengerKey =
@@ -56,9 +59,10 @@ class XRempitApp extends StatelessWidget {
           themeMode: mode,
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
-          builder: kEnableDevUserSwitcher
+          builder: (kEnableDevUserSwitcher || kEnableDevSimulateGps)
               ? (context, child) => DevUserSwitcherOverlay(
                     enabled: kEnableDevUserSwitcher,
+                    simulateGpsEnabled: kEnableDevSimulateGps,
                     navigatorKey: xrempitNavigatorKey,
                     messengerKey: xrempitMessengerKey,
                     child: child ?? const SizedBox.shrink(),
@@ -99,6 +103,11 @@ class XRempitApp extends StatelessWidget {
       case AppRoutes.profile:
         return MaterialPageRoute(
           builder: (_) => const UserProfilesScreen(),
+        );
+
+      case AppRoutes.policeHome:
+        return MaterialPageRoute(
+          builder: (_) => const PoliceHomePage(),
         );
 
       case AppRoutes.adminHome:
