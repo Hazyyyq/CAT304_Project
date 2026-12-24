@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,9 +13,11 @@ import 'package:latlong2/latlong.dart';
 import 'package:xrempit/Admins/admin_archive_tab.dart';
 import 'package:xrempit/Admins/admin_case_detail.dart';
 import 'package:xrempit/Admins/admin_home.dart';
+import 'package:xrempit/Admins/admin_map_tab.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
+import 'package:xrempit/Components/map_overlay_layer.dart';
 import 'package:xrempit/Components/map_tile_layer.dart';
 import 'package:xrempit/Components/profile_block.dart';
 import 'package:xrempit/Components/proximity_alert_dialog.dart';
@@ -358,6 +362,116 @@ void main() {
     expect(liveReportsText.maxLines, 1);
     expect(reportSightingText.maxLines, 1);
     expect(takePhotoText.maxLines, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('isValidMapLatLng rejects (0,0), non-finite, and polar/out-of-range coordinates', () {
+    expect(isValidMapLatLng(5.3542, 100.3008), isTrue);
+    expect(isValidMapLatLng(0, 0), isFalse);
+    expect(isValidMapLatLng(double.nan, 100.3), isFalse);
+    expect(isValidMapLatLng(5.35, double.infinity), isFalse);
+    expect(isValidMapLatLng(84.5, 100.3), isFalse);
+    expect(isValidMapLatLng(-84.5, 100.3), isFalse);
+    expect(isValidMapLatLng(90.0, 100.3), isFalse);
+    expect(isValidMapLatLng(-86.0, 100.3), isFalse);
+    expect(isValidMapLatLng(5.35, 181.0), isFalse);
+  });
+
+  testWidgets(
+      'FlutterMap with non-interactive CircleLayer and containCenter handles mouse hover without MouseTracker errors',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(2560, 1440);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final reports = <AdminReportItem>[
+      AdminReportItem(
+        docId: 'valid-1',
+        reportId: 'ILL0001',
+        type: 'Illegal Racing',
+        location: 'USM',
+        description: 'Valid pin',
+        status: 'Pending',
+        timestamp: DateTime.now(),
+        hasServerTime: true,
+        imageURL: '',
+        geoPoint: const GeoPoint(5.3542, 100.3008),
+      ),
+      AdminReportItem(
+        docId: 'polar-bad',
+        reportId: 'ILL0002',
+        type: 'Illegal Racing',
+        location: 'Bad Polar Pin',
+        description: 'Near Mercator singularity',
+        status: 'Pending',
+        timestamp: DateTime.now(),
+        hasServerTime: true,
+        imageURL: '',
+        geoPoint: const GeoPoint(84.9, 100.3008),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                child: AdminMapTab(
+                  reports: reports,
+                  onInspect: (_) {},
+                  onOpenExternalMap: (_) async {},
+                ),
+              ),
+              SizedBox(
+                height: 240,
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCenter: const LatLng(5.3542, 100.3008),
+                    initialZoom: 4.0,
+                    minZoom: 4.0,
+                    maxZoom: 18.5,
+                    cameraConstraint: CameraConstraint.containCenter(
+                      bounds: LatLngBounds(
+                        const LatLng(-80.0, -180.0),
+                        const LatLng(80.0, 180.0),
+                      ),
+                    ),
+                  ),
+                  children: [
+                    XRempitMapOverlayLayer(
+                      circleCenter: const LatLng(5.3542, 100.3008),
+                      circleRadiusMeters: 10000,
+                      circleFillColor: Colors.blue.withValues(alpha: 0.16),
+                      circleBorderColor: Colors.blue,
+                      circleBorderWidth: 2.5,
+                      routePoints: const [
+                        LatLng(5.3418, 100.2995),
+                        LatLng(5.3542, 100.3008),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Active (<24h) (1)'), findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(400, 300));
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    await mouse.moveTo(const Offset(900, 600));
+    await tester.pump();
+    await mouse.moveTo(const Offset(1200, 1300));
+    await tester.pump();
+
     expect(tester.takeException(), isNull);
   });
 

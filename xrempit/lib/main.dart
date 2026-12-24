@@ -132,6 +132,17 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  String? _cachedUserId;
+  Stream<DocumentSnapshot>? _userDocStream;
+
+  Stream<DocumentSnapshot> _getUserStream(String uid) {
+    if (_cachedUserId != uid || _userDocStream == null) {
+      _cachedUserId = uid;
+      _userDocStream = firestoreDb.collection('users').doc(uid).snapshots();
+    }
+    return _userDocStream!;
+  }
+
   Future<void> _confirmSignOut() async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -221,10 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           overflow: TextOverflow.ellipsis,
                         )
                       : StreamBuilder<DocumentSnapshot>(
-                          stream: firestoreDb
-                              .collection('users')
-                              .doc(currentUser.uid)
-                              .snapshots(),
+                          stream: _getUserStream(currentUser.uid),
                           builder: (context, snapshot) {
                             String username = 'User';
                             if (snapshot.hasData && snapshot.data!.exists) {

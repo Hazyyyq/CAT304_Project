@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -6,16 +7,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../Components/dev_user_switcher.dart';
 import '../Components/hotspot_detail_sheet.dart';
+import '../Components/map_overlay_layer.dart';
 import '../Components/map_tile_layer.dart';
 import '../Components/proximity_alert_dialog.dart';
+import '../Models/police_station.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Services/proximity_alert_service.dart';
+import '../Services/route_suggestion_service.dart';
 import '../Theme/app_theme.dart';
+
+const Color kPoliceDispatchRouteColor = Color(0xFFDC2626);
+const Color kCivilianStationRouteColor = Color(0xFF16A34A);
+
+bool isValidMapLatLng(double lat, double lng) {
+  if (!lat.isFinite || !lng.isFinite) return false;
+  if (lat == 0 && lng == 0) return false;
+  return lat >= -80.0 && lat <= 80.0 && lng >= -180.0 && lng <= 180.0;
+}
 
 bool shouldDisplayPublicMapMarker(
   Map<String, dynamic> data, {
@@ -25,7 +39,7 @@ bool shouldDisplayPublicMapMarker(
   if (!isPublicMapVisibleStatus(status)) return false;
   final geo = data['GeoPoint'];
   if (geo is! GeoPoint) return false;
-  if (geo.latitude == 0 && geo.longitude == 0) return false;
+  if (!isValidMapLatLng(geo.latitude, geo.longitude)) return false;
   final rawTime = data['Time'];
   if (rawTime is Timestamp) {
     return !isReportOlderThan24Hours(rawTime.toDate(), now: now);
@@ -33,10 +47,309 @@ bool shouldDisplayPublicMapMarker(
   return true;
 }
 
+double calculateBearingDegrees(LatLng from, LatLng to) {
+  if (from == to) return 0.0;
+  final lat1 = from.latitudeInRad;
+  final lat2 = to.latitudeInRad;
+  final dLon = (to.longitude - from.longitude) * math.pi / 180.0;
+  final y = math.sin(dLon) * math.cos(lat2);
+  final x = math.cos(lat1) * math.sin(lat2) -
+      math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+  final brng = math.atan2(y, x) * 180.0 / math.pi;
+  return (brng + 360.0) % 360.0;
+}
+
+({String docId, Map<String, dynamic> data})? pickAutoRoutedReportMapEntry(
+  Iterable<({String docId, Map<String, dynamic> data})> entries, {
+  DateTime? now,
+}) {
+  ({String docId, Map<String, dynamic> data})? newest;
+  DateTime? newestTime;
+
+  for (final entry in entries) {
+    if (!shouldDisplayPublicMapMarker(entry.data, now: now)) continue;
+    final rawTime = entry.data['Time'];
+    final candidateTime = rawTime is Timestamp
+        ? rawTime.toDate()
+        : DateTime.fromMillisecondsSinceEpoch(0);
+    if (newest == null ||
+        newestTime == null ||
+        candidateTime.isAfter(newestTime)) {
+      newest = entry;
+      newestTime = candidateTime;
+    }
+  }
+  return newest;
+}
+
+class PoliceStationMapMarker extends StatelessWidget {
+  final PoliceStation station;
+  final bool isHighlighted;
+  final Color highlightColor;
+  final VoidCallback? onTap;
+
+  const PoliceStationMapMarker({
+    super.key,
+    required this.station,
+    this.isHighlighted = false,
+    this.highlightColor = kPoliceDispatchRouteColor,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const stationNavy = Color(0xFF1E3A8A);
+    final borderAccent = highlightColor == kCivilianStationRouteColor
+        ? const Color(0xFF4ADE80)
+        : const Color(0xFFFACC15);
+
+    return Tooltip(
+      message: '${station.name} · ${station.assignedOfficerName}',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Transform.scale(
+          scale: isHighlighted ? 1.15 : 1.0,
+          child: Container(
+            decoration: BoxDecoration(
+              color: stationNavy,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isHighlighted ? borderAccent : Colors.white,
+                width: isHighlighted ? 2.5 : 2.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isHighlighted ? highlightColor : stationNavy)
+                      .withValues(alpha: 0.42),
+                  blurRadius: isHighlighted ? 10 : 6,
+                  spreadRadius: isHighlighted ? 2 : 1,
+                ),
+              ],
+            ),
+            child: const Center(
+              child: Icon(
+                Icons.local_police,
+                size: 19,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class WazeNavigationMarker extends StatelessWidget {
+  final double headingDegrees;
+  final bool isSimulated;
+
+  const WazeNavigationMarker({
+    super.key,
+    this.headingDegrees = 0.0,
+    this.isSimulated = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final puckColor =
+        isSimulated ? const Color(0xFFF59E0B) : const Color(0xFF00B4D8);
+    final safeHeading = headingDegrees.isFinite ? headingDegrees : 0.0;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: puckColor.withValues(alpha: 0.45),
+            blurRadius: 10,
+            spreadRadius: 2,
+          ),
+          const BoxShadow(
+            color: Colors.black26,
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Container(
+        decoration: BoxDecoration(
+          color: puckColor,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: Transform.rotate(
+            angle: safeHeading * math.pi / 180.0,
+            child: const Icon(
+              Icons.navigation_rounded,
+              size: 19,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showPoliceStationDetailSheet(
+  BuildContext context,
+  PoliceStation station,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (sheetContext) {
+      final statusColors = XRempitStatusColors.of(sheetContext);
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: statusColors.cardBorder,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E3A8A),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.local_police,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'PENANG POLICE STATION',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1E3A8A),
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        Text(
+                          station.name,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          station.district,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: statusColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: statusColors.inputFill,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: statusColors.cardBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.badge_outlined,
+                      color: Color(0xFF1E3A8A),
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Assigned Officer on Duty',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: statusColors.mutedText,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${station.assignedOfficerName} · ${station.assignedOfficerBadge}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final uri = Uri.parse(
+                      'https://www.google.com/maps/search/?api=1&query='
+                      '${station.coordinates.latitude},${station.coordinates.longitude}',
+                    );
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  },
+                  icon: const Icon(Icons.map_outlined, size: 18),
+                  label: const Text('Open Station in Google Maps'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class HeatmapScreen extends StatefulWidget {
   final bool? enableSimulateGps;
+  final bool isPoliceView;
+  final RouteSuggestionService? routeService;
+  final List<({String docId, Map<String, dynamic> data})>? debugReportEntries;
 
-  const HeatmapScreen({super.key, this.enableSimulateGps});
+  const HeatmapScreen({
+    super.key,
+    this.enableSimulateGps,
+    this.isPoliceView = false,
+    this.routeService,
+    this.debugReportEntries,
+  });
 
   @override
   State<HeatmapScreen> createState() => _HeatmapScreenState();
@@ -47,16 +360,29 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   final MapController _mapController = MapController();
   final ProximityAlertService _proximityService = ProximityAlertService();
-  late final Stream<QuerySnapshot> _reportsStream;
+  late RouteSuggestionService _routeService;
+  Stream<QuerySnapshot>? _reportsStream;
   StreamSubscription<Position>? _positionSubscription;
 
   LatLng _currentUserLocation = _defaultCenter;
+  double _userHeadingDegrees = 0.0;
   bool _hasLiveGpsFix = false;
   bool _showGeofenceRadius = true;
   bool _isSimulationMode = false;
   bool _isLocating = true;
   bool _isAlertDialogOpen = false;
   String? selectedReportId;
+
+  String? _lastAutoRoutedNewestDocId;
+  String? _routedDocId;
+  String _routedReportLabel = '';
+  LatLng? _routedDestination;
+  SuggestedDispatchRoute? _activeSuggestedRoute;
+  SuggestedDispatchRoute? _officerToCaseRoute;
+  int _officerRouteReqId = 0;
+
+  SuggestedDispatchRoute? _civilianStationRoute;
+  int _civilianRouteReqId = 0;
 
   bool get _canSimulateGps =>
       kDebugMode &&
@@ -66,11 +392,41 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   @override
   void initState() {
     super.initState();
-    _reportsStream = firestoreDb
-        .collection('reports')
-        .where('Status', whereIn: const ['Pending', 'In Progress'])
-        .snapshots();
-    _initLiveLocationTracking();
+    _routeService = widget.routeService ?? RouteSuggestionService();
+    if (!widget.isPoliceView) {
+      _seedImmediateCivilianRoute(_currentUserLocation);
+      unawaited(_refreshCivilianRoute(_currentUserLocation));
+    }
+    if (widget.debugReportEntries == null) {
+      _reportsStream = firestoreDb
+          .collection('reports')
+          .where('Status', whereIn: const ['Pending', 'In Progress'])
+          .snapshots();
+      _initLiveLocationTracking();
+    } else {
+      _isLocating = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HeatmapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.routeService != oldWidget.routeService) {
+      _routeService = widget.routeService ?? RouteSuggestionService();
+    }
+    if (widget.isPoliceView != oldWidget.isPoliceView) {
+      if (widget.isPoliceView) {
+        _civilianStationRoute = null;
+        _lastAutoRoutedNewestDocId = null;
+      } else {
+        _routedDocId = null;
+        _routedDestination = null;
+        _activeSuggestedRoute = null;
+        _officerToCaseRoute = null;
+        _seedImmediateCivilianRoute(_currentUserLocation);
+        unawaited(_refreshCivilianRoute(_currentUserLocation));
+      }
+    }
   }
 
   @override
@@ -82,16 +438,32 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   Future<void> _initLiveLocationTracking() async {
     final Position? initialPos = await getCurrentLocation();
+    final bool hasValidInitialPos = initialPos != null &&
+        isValidMapLatLng(initialPos.latitude, initialPos.longitude);
     if (mounted) {
       setState(() {
-        if (initialPos != null && !_isSimulationMode) {
+        if (hasValidInitialPos && !_isSimulationMode) {
           _currentUserLocation =
               LatLng(initialPos.latitude, initialPos.longitude);
+          if (initialPos.heading.isFinite && initialPos.heading >= 0) {
+            _userHeadingDegrees = initialPos.heading;
+          }
           _hasLiveGpsFix = true;
         }
         _isLocating = false;
       });
-      if (initialPos != null && !_isSimulationMode) {
+      if (hasValidInitialPos && !_isSimulationMode) {
+        if (!widget.isPoliceView) {
+          unawaited(_refreshCivilianRoute(_currentUserLocation));
+        } else if (_routedDestination != null && _routedDocId != null) {
+          unawaited(
+            _refreshOfficerToCaseRoute(
+              officerLocation: _currentUserLocation,
+              destination: _routedDestination!,
+              docId: _routedDocId!,
+            ),
+          );
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             _mapController.move(_currentUserLocation, 11.5);
@@ -100,7 +472,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       }
     }
 
-    if (initialPos == null) return;
+    if (!hasValidInitialPos) return;
 
     final Stream<Position>? stream =
         await ProximityAlertService.getContinuousLocationStream(
@@ -109,11 +481,33 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     if (stream != null && mounted) {
       _positionSubscription = stream.listen(
         (Position pos) {
-          if (!mounted || _isSimulationMode) return;
+          if (!mounted ||
+              _isSimulationMode ||
+              !isValidMapLatLng(pos.latitude, pos.longitude)) {
+            return;
+          }
           setState(() {
-            _currentUserLocation = LatLng(pos.latitude, pos.longitude);
+            final nextPoint = LatLng(pos.latitude, pos.longitude);
+            if (pos.heading.isFinite && pos.heading > 0) {
+              _userHeadingDegrees = pos.heading;
+            } else if (nextPoint != _currentUserLocation) {
+              _userHeadingDegrees =
+                  calculateBearingDegrees(_currentUserLocation, nextPoint);
+            }
+            _currentUserLocation = nextPoint;
             _hasLiveGpsFix = true;
           });
+          if (!widget.isPoliceView) {
+            unawaited(_refreshCivilianRoute(_currentUserLocation));
+          } else if (_routedDestination != null && _routedDocId != null) {
+            unawaited(
+              _refreshOfficerToCaseRoute(
+                officerLocation: _currentUserLocation,
+                destination: _routedDestination!,
+                docId: _routedDocId!,
+              ),
+            );
+          }
         },
         onError: (Object error) {
           debugPrint('GPS stream error: $error');
@@ -134,11 +528,25 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     setState(() {
       _isLocating = false;
-      if (pos != null) {
+      if (pos != null && isValidMapLatLng(pos.latitude, pos.longitude)) {
         _currentUserLocation = LatLng(pos.latitude, pos.longitude);
+        if (pos.heading.isFinite && pos.heading > 0) {
+          _userHeadingDegrees = pos.heading;
+        }
         _hasLiveGpsFix = true;
       }
     });
+    if (!widget.isPoliceView) {
+      unawaited(_refreshCivilianRoute(_currentUserLocation));
+    } else if (_routedDestination != null && _routedDocId != null) {
+      unawaited(
+        _refreshOfficerToCaseRoute(
+          officerLocation: _currentUserLocation,
+          destination: _routedDestination!,
+          docId: _routedDocId!,
+        ),
+      );
+    }
 
     _mapController.move(_currentUserLocation, zoom);
 
@@ -183,6 +591,190 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       camera.center,
       (camera.zoom + delta).clamp(5.0, 18.5),
     );
+  }
+
+  void _seedImmediateCivilianRoute(LatLng origin) {
+    if (!isValidMapLatLng(origin.latitude, origin.longitude)) return;
+    final station = findNearestPoliceStation(origin);
+    final approxKm = ProximityAlertService.calculateHaversineDistanceKm(
+      origin,
+      station.coordinates,
+    );
+    _civilianStationRoute = SuggestedDispatchRoute(
+      station: station,
+      points: [origin, station.coordinates],
+      distanceKm: approxKm,
+      etaMinutes: math.max(1, ((approxKm / 45.0) * 60.0).ceil()),
+      isFallbackDirectLine: true,
+    );
+  }
+
+  Future<void> _refreshCivilianRoute(LatLng origin) async {
+    if (widget.isPoliceView ||
+        !isValidMapLatLng(origin.latitude, origin.longitude)) {
+      return;
+    }
+    final reqId = ++_civilianRouteReqId;
+    if (mounted) {
+      setState(() => _seedImmediateCivilianRoute(origin));
+    }
+    final resolved = await _routeService.getCivilianRouteToNearestStation(
+      origin,
+    );
+    if (!mounted || widget.isPoliceView || reqId != _civilianRouteReqId) return;
+    setState(() {
+      _civilianStationRoute = resolved;
+    });
+  }
+
+  Future<void> _refreshOfficerToCaseRoute({
+    required LatLng officerLocation,
+    required LatLng destination,
+    required String docId,
+  }) async {
+    if (!widget.isPoliceView ||
+        !isValidMapLatLng(officerLocation.latitude, officerLocation.longitude) ||
+        !isValidMapLatLng(destination.latitude, destination.longitude)) {
+      return;
+    }
+    final reqId = ++_officerRouteReqId;
+    final station = findNearestPoliceStation(destination);
+    final approxOfficerKm = ProximityAlertService.calculateHaversineDistanceKm(
+      officerLocation,
+      destination,
+    );
+    if (mounted && _routedDocId == docId) {
+      setState(() {
+        _officerToCaseRoute = SuggestedDispatchRoute(
+          station: station,
+          points: [officerLocation, destination],
+          distanceKm: approxOfficerKm,
+          etaMinutes: math.max(1, ((approxOfficerKm / 45.0) * 60.0).ceil()),
+          isFallbackDirectLine: true,
+        );
+      });
+    }
+
+    final resolvedOfficerRoute = await _routeService.getOfficerRouteToCase(
+      officerLocation: officerLocation,
+      caseLocation: destination,
+    );
+    if (!mounted ||
+        !widget.isPoliceView ||
+        _routedDocId != docId ||
+        reqId != _officerRouteReqId) {
+      return;
+    }
+    setState(() {
+      _officerToCaseRoute = resolvedOfficerRoute;
+    });
+  }
+
+  Future<void> _assignSuggestedRoute({
+    required String docId,
+    required String reportLabel,
+    required LatLng destination,
+  }) async {
+    if (!widget.isPoliceView ||
+        !isValidMapLatLng(destination.latitude, destination.longitude)) {
+      return;
+    }
+    final station = findNearestPoliceStation(destination);
+    final approxKm = ProximityAlertService.calculateHaversineDistanceKm(
+      station.coordinates,
+      destination,
+    );
+    final officerOrigin = _currentUserLocation;
+    final approxOfficerKm = ProximityAlertService.calculateHaversineDistanceKm(
+      officerOrigin,
+      destination,
+    );
+    final reqId = ++_officerRouteReqId;
+
+    setState(() {
+      _routedDocId = docId;
+      _routedReportLabel = reportLabel;
+      _routedDestination = destination;
+      _activeSuggestedRoute = SuggestedDispatchRoute(
+        station: station,
+        points: [station.coordinates, destination],
+        distanceKm: approxKm,
+        etaMinutes: math.max(1, ((approxKm / 45.0) * 60.0).ceil()),
+        isFallbackDirectLine: true,
+      );
+      _officerToCaseRoute = SuggestedDispatchRoute(
+        station: station,
+        points: [officerOrigin, destination],
+        distanceKm: approxOfficerKm,
+        etaMinutes: math.max(1, ((approxOfficerKm / 45.0) * 60.0).ceil()),
+        isFallbackDirectLine: true,
+      );
+    });
+
+    final results = await Future.wait<SuggestedDispatchRoute>([
+      _routeService.getSuggestedRoute(
+        station: station,
+        destination: destination,
+      ),
+      _routeService.getOfficerRouteToCase(
+        officerLocation: officerOrigin,
+        caseLocation: destination,
+      ),
+    ]);
+    if (!mounted || _routedDocId != docId) return;
+    setState(() {
+      _activeSuggestedRoute = results[0];
+      if (reqId == _officerRouteReqId) {
+        _officerToCaseRoute = results[1];
+      }
+    });
+  }
+
+  void _syncAutoSuggestedRoute(
+    List<({String docId, Map<String, dynamic> data})> entries,
+  ) {
+    if (!widget.isPoliceView) return;
+    final newest = pickAutoRoutedReportMapEntry(entries);
+
+    if (newest == null) {
+      if (_activeSuggestedRoute != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _routedDocId = null;
+            _routedDestination = null;
+            _activeSuggestedRoute = null;
+            _officerToCaseRoute = null;
+          });
+        });
+      }
+      return;
+    }
+
+    final currentStillVisible = _routedDocId != null &&
+        entries.any(
+          (e) =>
+              e.docId == _routedDocId && shouldDisplayPublicMapMarker(e.data),
+        );
+
+    final isBrandNewNewest = newest.docId != _lastAutoRoutedNewestDocId;
+    if (!isBrandNewNewest && (currentStillVisible || _routedDocId == null)) {
+      return;
+    }
+
+    _lastAutoRoutedNewestDocId = newest.docId;
+    final geo = newest.data['GeoPoint'] as GeoPoint;
+    final destination = LatLng(geo.latitude, geo.longitude);
+    final label = (newest.data['ID'] ?? newest.docId).toString();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _assignSuggestedRoute(
+        docId: newest.docId,
+        reportLabel: label,
+        destination: destination,
+      );
+    });
   }
 
   void _evaluateProximityAlerts(List<NearbyHotspot> nearbyHotspots) {
@@ -236,8 +828,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final statusColors = XRempitStatusColors.of(context);
+    if (widget.debugReportEntries != null) {
+      return Scaffold(
+        body: _buildMapBody(context, widget.debugReportEntries!),
+      );
+    }
 
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
@@ -251,181 +846,369 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final reports = snapshot.data?.docs ?? const [];
-          final List<NearbyHotspot> nearbyHotspots =
-              _proximityService.findHotspotsWithinRadius(
-            userLocation: _currentUserLocation,
-            reportDocs: reports,
-          );
-          _evaluateProximityAlerts(nearbyHotspots);
-
-          final bool hasDanger = nearbyHotspots.isNotEmpty;
-          final Color zoneBorderColor =
-              hasDanger ? theme.colorScheme.primary : statusColors.radarAccent;
-          final Color zoneFillColor = zoneBorderColor.withValues(alpha: 0.16);
-
-          return Stack(
-            children: [
-              FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: _currentUserLocation,
-                  initialZoom: 11.5,
-                  onTap: (tapPosition, tappedPoint) {
-                    if (!_canSimulateGps || !_isSimulationMode) return;
-                    setState(() {
-                      _proximityService.resetAlertHistory();
-                      _currentUserLocation = tappedPoint;
-                    });
-                  },
+          final docs = snapshot.data?.docs ?? const [];
+          final entries = docs
+              .map(
+                (doc) => (
+                  docId: doc.id,
+                  data:
+                      doc.data() as Map<String, dynamic>? ?? <String, dynamic>{},
                 ),
-                children: [
-                  buildXRempitTileLayer(),
-                  if (_showGeofenceRadius)
-                    CircleLayer(
-                      circles: [
-                        CircleMarker(
-                          point: _currentUserLocation,
-                          radius: 10000,
-                          useRadiusInMeter: true,
-                          color: zoneFillColor,
-                          borderColor: zoneBorderColor,
-                          borderStrokeWidth: 2.5,
-                        ),
-                      ],
-                    ),
-                  MarkerLayer(
-                    markers: reports
-                        .map((doc) {
-                          final data = doc.data() as Map<String, dynamic>? ?? {};
-                          if (!shouldDisplayPublicMapMarker(data)) return null;
+              )
+              .toList();
+          return _buildMapBody(context, entries);
+        },
+      ),
+    );
+  }
 
-                          final geo = data['GeoPoint'] as GeoPoint;
-                          final point = LatLng(geo.latitude, geo.longitude);
-                          final String status =
-                              (data['Status'] ?? 'Pending').toString();
-                          final String type =
-                              (data['Type'] ?? 'Illegal Racing').toString();
-                          final Color markerColor =
-                              HotspotDetailSheet.colorForType(type);
-                          final bool isSelected = selectedReportId == doc.id;
-                          final Timestamp? time = data['Time'] as Timestamp?;
-                          final String imageUrl = extractReportImageUrl(data);
+  Widget _buildMapBody(
+    BuildContext context,
+    List<({String docId, Map<String, dynamic> data})> reportEntries,
+  ) {
+    final theme = Theme.of(context);
+    final statusColors = XRempitStatusColors.of(context);
 
-                          return Marker(
-                            width: 40,
-                            height: 40,
-                            point: point,
-                            child: GestureDetector(
-                              onTap: () async {
-                                setState(() => selectedReportId = doc.id);
-                                final double distKm = ProximityAlertService
-                                    .calculateHaversineDistanceKm(
-                                  _currentUserLocation,
-                                  point,
-                                );
-                                await HotspotDetailSheet.show(
-                                  context: context,
-                                  reportId: (data['ID'] ?? doc.id).toString(),
-                                  type: type,
-                                  details: (data['Details'] ?? '').toString(),
-                                  locationName: (data['Location']
-                                              ?.toString()
-                                              .trim()
-                                              .isNotEmpty ==
-                                          true)
-                                      ? data['Location'].toString()
-                                      : 'Pinned Hotspot',
-                                  status: status,
-                                  coordinates: point,
-                                  distanceKm: distKm,
-                                  timestamp: time,
-                                  imageUrl: imageUrl,
-                                );
-                                if (!mounted) return;
-                                setState(() => selectedReportId = null);
-                              },
-                              child: Transform.scale(
-                                scale: isSelected ? 1.3 : 1.0,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: markerColor,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 2.0,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color:
-                                            markerColor.withValues(alpha: 0.45),
-                                        blurRadius: 8,
-                                        spreadRadius: 2,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Icon(
-                                    HotspotDetailSheet.iconForType(type),
-                                    size: 18,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        })
-                        .whereType<Marker>()
-                        .toList(),
+    if (widget.isPoliceView) {
+      _syncAutoSuggestedRoute(reportEntries);
+    }
+    final List<NearbyHotspot> nearbyHotspots =
+        _proximityService.findHotspotsFromEntries(
+      userLocation: _currentUserLocation,
+      entries: reportEntries,
+    );
+    _evaluateProximityAlerts(nearbyHotspots);
+
+    final bool hasDanger = nearbyHotspots.isNotEmpty;
+    final Color zoneBorderColor =
+        hasDanger ? theme.colorScheme.primary : statusColors.radarAccent;
+    final Color zoneFillColor = zoneBorderColor.withValues(alpha: 0.16);
+    final activePoliceRoute =
+        widget.isPoliceView ? _activeSuggestedRoute : null;
+    final activeOfficerRoute =
+        widget.isPoliceView ? _officerToCaseRoute : null;
+    final activeOverlayRoute =
+        widget.isPoliceView ? _activeSuggestedRoute : _civilianStationRoute;
+    final activeRouteColor = widget.isPoliceView
+        ? kPoliceDispatchRouteColor
+        : kCivilianStationRouteColor;
+
+    return Stack(
+      children: [
+        FlutterMap(
+          mapController: _mapController,
+          options: MapOptions(
+            initialCenter: _currentUserLocation,
+            initialZoom: 11.5,
+            minZoom: 4.0,
+            maxZoom: 18.5,
+            cameraConstraint: CameraConstraint.containCenter(
+              bounds: LatLngBounds(
+                const LatLng(-80.0, -180.0),
+                const LatLng(80.0, 180.0),
+              ),
+            ),
+            onTap: (tapPosition, tappedPoint) {
+              if (!_canSimulateGps || !_isSimulationMode) return;
+              if (!isValidMapLatLng(
+                tappedPoint.latitude,
+                tappedPoint.longitude,
+              )) {
+                return;
+              }
+              setState(() {
+                _proximityService.resetAlertHistory();
+                if (tappedPoint != _currentUserLocation) {
+                  _userHeadingDegrees = calculateBearingDegrees(
+                    _currentUserLocation,
+                    tappedPoint,
+                  );
+                }
+                _currentUserLocation = tappedPoint;
+              });
+              if (!widget.isPoliceView) {
+                unawaited(_refreshCivilianRoute(tappedPoint));
+              } else if (_routedDestination != null && _routedDocId != null) {
+                unawaited(
+                  _refreshOfficerToCaseRoute(
+                    officerLocation: tappedPoint,
+                    destination: _routedDestination!,
+                    docId: _routedDocId!,
                   ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        width: 28,
-                        height: 28,
-                        point: _currentUserLocation,
-                        child: Tooltip(
-                          message: _isSimulationMode
-                              ? 'Simulated GPS (Tap map to move)'
-                              : 'Your Location',
+                );
+              }
+            },
+          ),
+          children: [
+            buildXRempitTileLayer(),
+            XRempitMapOverlayLayer(
+              circleCenter: (_showGeofenceRadius &&
+                      isValidMapLatLng(
+                        _currentUserLocation.latitude,
+                        _currentUserLocation.longitude,
+                      ))
+                  ? _currentUserLocation
+                  : null,
+              circleRadiusMeters: 10000,
+              circleFillColor: zoneFillColor,
+              circleBorderColor: zoneBorderColor,
+              circleBorderWidth: 2.5,
+              routePoints: activeOverlayRoute?.points ?? const [],
+              secondaryRoutePoints: activeOfficerRoute?.points ?? const [],
+              routeColor: activeRouteColor,
+            ),
+            MarkerLayer(
+              markers: kPenangPoliceStations.map((station) {
+                final isHighlightedStation =
+                    activeOverlayRoute?.station.id == station.id;
+                return Marker(
+                  width: 36,
+                  height: 36,
+                  point: station.coordinates,
+                  child: PoliceStationMapMarker(
+                    station: station,
+                    isHighlighted: isHighlightedStation,
+                    highlightColor: activeRouteColor,
+                    onTap: () =>
+                        showPoliceStationDetailSheet(context, station),
+                  ),
+                );
+              }).toList(),
+            ),
+            MarkerLayer(
+              markers: reportEntries
+                  .map((entry) {
+                    final docId = entry.docId;
+                    final data = entry.data;
+                    if (!shouldDisplayPublicMapMarker(data)) return null;
+
+                    final geo = data['GeoPoint'] as GeoPoint;
+                    final point = LatLng(geo.latitude, geo.longitude);
+                    final String status =
+                        (data['Status'] ?? 'Pending').toString();
+                    final String type =
+                        (data['Type'] ?? 'Illegal Racing').toString();
+                    final Color markerColor =
+                        HotspotDetailSheet.colorForType(type);
+                    final bool isSelected = selectedReportId == docId ||
+                        (widget.isPoliceView && _routedDocId == docId);
+                    final Timestamp? time = data['Time'] as Timestamp?;
+                    final String imageUrl = extractReportImageUrl(data);
+                    final String reportLabel = (data['ID'] ?? docId).toString();
+
+                    return Marker(
+                      width: 40,
+                      height: 40,
+                      point: point,
+                      child: GestureDetector(
+                        onTap: () async {
+                          setState(() => selectedReportId = docId);
+                          if (widget.isPoliceView) {
+                            unawaited(
+                              _assignSuggestedRoute(
+                                docId: docId,
+                                reportLabel: reportLabel,
+                                destination: point,
+                              ),
+                            );
+                          }
+                          final double distKm = ProximityAlertService
+                              .calculateHaversineDistanceKm(
+                            _currentUserLocation,
+                            point,
+                          );
+                          await HotspotDetailSheet.show(
+                            context: context,
+                            reportId: reportLabel,
+                            type: type,
+                            details: (data['Details'] ?? '').toString(),
+                            locationName: (data['Location']
+                                        ?.toString()
+                                        .trim()
+                                        .isNotEmpty ==
+                                    true)
+                                ? data['Location'].toString()
+                                : 'Pinned Hotspot',
+                            status: status,
+                            coordinates: point,
+                            distanceKm: distKm,
+                            timestamp: time,
+                            imageUrl: imageUrl,
+                          );
+                          if (!mounted) return;
+                          setState(() => selectedReportId = null);
+                        },
+                        child: Transform.scale(
+                          scale: isSelected ? 1.25 : 1.0,
                           child: Container(
                             decoration: BoxDecoration(
-                              color: _isSimulationMode
-                                  ? statusColors.unresolved
-                                  : statusColors.radarAccent,
+                              color: markerColor,
                               shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 2.0,
+                              ),
+                              boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 6,
-                                  spreadRadius: 1,
+                                  color: markerColor.withValues(alpha: 0.45),
+                                  blurRadius: 8,
+                                  spreadRadius: 2,
                                 ),
                               ],
+                            ),
+                            child: Icon(
+                              HotspotDetailSheet.iconForType(type),
+                              size: 18,
+                              color: Colors.white,
                             ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              Positioned(
-                top: 12,
-                left: 12,
-                right: 156,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ProximityStatusBanner(
-                    nearbyHotspots: nearbyHotspots,
-                    onTapNearest: nearbyHotspots.isNotEmpty
-                        ? () => _mapController.move(
-                              nearbyHotspots.first.coordinates,
-                              14.5,
-                            )
-                        : null,
+                    );
+                  })
+                  .whereType<Marker>()
+                  .toList(),
+            ),
+            MarkerLayer(
+              markers: [
+                Marker(
+                  width: 38,
+                  height: 38,
+                  point: _currentUserLocation,
+                  child: Tooltip(
+                    message: _isSimulationMode
+                        ? 'Simulated GPS (Tap map to move)'
+                        : 'Your Location',
+                    child: WazeNavigationMarker(
+                      headingDegrees: _userHeadingDegrees,
+                      isSimulated: _isSimulationMode,
+                    ),
                   ),
                 ),
+              ],
+            ),
+          ],
+        ),
+        Positioned(
+          top: 12,
+          left: 12,
+          right: 156,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ProximityStatusBanner(
+                nearbyHotspots: nearbyHotspots,
+                onTapNearest: nearbyHotspots.isNotEmpty
+                    ? () => _mapController.move(
+                          nearbyHotspots.first.coordinates,
+                          14.5,
+                        )
+                    : null,
               ),
+              if (widget.isPoliceView && activePoliceRoute != null) ...[
+                const SizedBox(height: 8),
+                Material(
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(14),
+                  color: theme.colorScheme.surface.withValues(alpha: 0.96),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _routedDestination == null
+                        ? null
+                        : () => _mapController.move(
+                              _routedDestination!,
+                              13.5,
+                            ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color:
+                              kPoliceDispatchRouteColor.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.alt_route_rounded,
+                            size: 18,
+                            color: kPoliceDispatchRouteColor,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Suggested Police Route · #$_routedReportLabel',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: kPoliceDispatchRouteColor,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Station: ${activePoliceRoute.station.name} (${activePoliceRoute.station.assignedOfficerName}) · '
+                                  '${activePoliceRoute.distanceKm.toStringAsFixed(1)} km (~${activePoliceRoute.etaMinutes} min)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (activeOfficerRoute != null)
+                                  Text(
+                                    'Your Patrol → Case: '
+                                    '${activeOfficerRoute.distanceKm.toStringAsFixed(1)} km (~${activeOfficerRoute.etaMinutes} min)',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                _routedDocId = null;
+                                _routedDestination = null;
+                                _activeSuggestedRoute = null;
+                                _officerToCaseRoute = null;
+                              });
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.close,
+                                size: 15,
+                                color: statusColors.mutedText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
               Positioned(
                 top: 12,
                 right: 12,
@@ -595,6 +1378,18 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                           'Other',
                           theme,
                         ),
+                        _buildLegendDot(
+                          const Color(0xFF1E3A8A),
+                          'Police Station',
+                          theme,
+                        ),
+                        _buildLegendDot(
+                          activeRouteColor,
+                          widget.isPoliceView
+                              ? 'Police Route'
+                              : 'Nearest Station',
+                          theme,
+                        ),
                       ],
                     ),
                   ),
@@ -640,8 +1435,5 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               ),
             ],
           );
-        },
-      ),
-    );
   }
 }

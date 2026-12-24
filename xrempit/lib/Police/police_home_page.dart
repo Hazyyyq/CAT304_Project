@@ -171,7 +171,8 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                 MaterialPageRoute(
                   builder: (_) => Scaffold(
                     appBar: AppBar(title: const Text('Live Map')),
-                    body: widget.liveMapScreen ?? const HeatmapScreen(),
+                    body: widget.liveMapScreen ??
+                        const HeatmapScreen(isPoliceView: true),
                   ),
                 ),
               );
