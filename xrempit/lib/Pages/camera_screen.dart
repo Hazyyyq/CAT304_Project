@@ -210,17 +210,6 @@ class _CameraServiceState extends State<CameraService>
                 ),
               ),
             ),
-            IconButton(
-              onPressed: () async {
-                final XFile picture = await cameraController!.takePicture();
-                final Uint8List bytes = await picture.readAsBytes();
-                if (!mounted) return;
-                Navigator.pop(context, (bytes: bytes, name: picture.name));
-              },
-              iconSize: 100,
-              icon: Icon(
-                Icons.camera,
-                color: Theme.of(context).colorScheme.onSurface,
             Positioned(
               left: 0,
               right: 0,
@@ -301,10 +290,8 @@ class _CameraServiceState extends State<CameraService>
       await previous?.dispose();
 
       final controller = CameraController(
-        detectedCameras.first,
-        widget.resolution,
         detectedCameras[safeIndex],
-        ResolutionPreset.high,
+        widget.resolution,
         enableAudio: false,
       );
       await controller.initialize();
