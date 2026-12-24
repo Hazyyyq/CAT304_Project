@@ -126,11 +126,28 @@ class ProximityAlertService {
     required List<QueryDocumentSnapshot> reportDocs,
     double radiusKm = defaultAlertRadiusKm,
   }) {
+    return findHotspotsFromEntries(
+      userLocation: userLocation,
+      entries: reportDocs.map(
+        (doc) => (
+          docId: doc.id,
+          data: doc.data() as Map<String, dynamic>? ?? <String, dynamic>{},
+        ),
+      ),
+      radiusKm: radiusKm,
+    );
+  }
+
+  List<NearbyHotspot> findHotspotsFromEntries({
+    required LatLng userLocation,
+    required Iterable<({String docId, Map<String, dynamic> data})> entries,
+    double radiusKm = defaultAlertRadiusKm,
+  }) {
     final List<NearbyHotspot> nearbyList = [];
 
-    for (final doc in reportDocs) {
-      final data = doc.data() as Map<String, dynamic>?;
-      if (data == null) continue;
+    for (final entry in entries) {
+      final data = entry.data;
+      if (data.isEmpty) continue;
 
       final String status = (data['Status'] ?? '').toString();
       if (!isPublicMapVisibleStatus(status)) continue;
@@ -152,8 +169,8 @@ class ProximityAlertService {
       if (distanceKm <= radiusKm) {
         nearbyList.add(
           NearbyHotspot(
-            docId: doc.id,
-            reportId: (data['ID'] ?? doc.id).toString(),
+            docId: entry.docId,
+            reportId: (data['ID'] ?? entry.docId).toString(),
             type: (data['Type'] ?? 'Illegal Racing').toString(),
             details: (data['Details'] ?? '').toString(),
             locationName: (data['Location'] ?? 'Pinned Location').toString(),

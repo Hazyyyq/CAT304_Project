@@ -8,6 +8,8 @@ import '../Components/map_tile_layer.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
+import '../Models/police_station.dart';
+import '../Pages/heatmap_screen.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
 
@@ -154,12 +156,15 @@ class _AdminMapTabState extends State<AdminMapTab> {
     });
   }
 
+  bool _hasSafeMapPoint(GeoPoint? point) =>
+      point != null && isValidMapLatLng(point.latitude, point.longitude);
+
   @override
   Widget build(BuildContext context) {
     final statusColors = XRempitStatusColors.of(context);
 
     final visibleReports = widget.reports.where((item) {
-      if (item.geoPoint == null) return false;
+      if (!_hasSafeMapPoint(item.geoPoint)) return false;
       return matchesAdminFilter(
         _selectedFilter,
         item.status,
@@ -172,7 +177,7 @@ class _AdminMapTabState extends State<AdminMapTab> {
         ReportSearchFilterBar(
           primaryFilters: _mapFilters.map((filter) {
             final count = widget.reports.where((item) {
-              if (item.geoPoint == null) return false;
+              if (!_hasSafeMapPoint(item.geoPoint)) return false;
               return matchesAdminFilter(
                 filter,
                 item.status,
@@ -190,12 +195,34 @@ class _AdminMapTabState extends State<AdminMapTab> {
         ),
         Expanded(
           child: FlutterMap(
-            options: const MapOptions(
-              initialCenter: LatLng(5.3542, 100.3008),
+            options: MapOptions(
+              initialCenter: const LatLng(5.3542, 100.3008),
               initialZoom: 14.5,
+              minZoom: 4.0,
+              maxZoom: 18.5,
+              cameraConstraint: CameraConstraint.containCenter(
+                bounds: LatLngBounds(
+                  const LatLng(-80.0, -180.0),
+                  const LatLng(80.0, 180.0),
+                ),
+              ),
             ),
             children: [
               buildXRempitTileLayer(),
+              MarkerLayer(
+                markers: kPenangPoliceStations.map((station) {
+                  return Marker(
+                    width: 34,
+                    height: 34,
+                    point: station.coordinates,
+                    child: PoliceStationMapMarker(
+                      station: station,
+                      onTap: () =>
+                          showPoliceStationDetailSheet(context, station),
+                    ),
+                  );
+                }).toList(),
+              ),
               MarkerLayer(
                 markers: visibleReports.map((report) {
                   final geoPoint = report.geoPoint!;
