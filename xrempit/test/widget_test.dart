@@ -1640,29 +1640,37 @@ void main() {
     expect(find.text('Unable to load image preview.'), findsOneWidget);
   });
 
-  test('ReportMediaService parses media refs and decodes data URIs', () {
+  test('ReportMediaService decodes data URIs and builds Firebase Storage paths',
+      () {
     const samplePngDataUri =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
 
-    expect(ReportMediaService.isMediaRef('report_media:abc123'), isTrue);
-    expect(ReportMediaService.isMediaRef('https://example.com/a.jpg'), isFalse);
-    expect(
-      ReportMediaService.extractMediaDocId(' report_media:abc123 '),
-      'abc123',
-    );
-    expect(ReportMediaService.extractMediaDocId('report_media:'), isNull);
     expect(ReportMediaService.decodeDataImage(samplePngDataUri), isNotNull);
     expect(
-      ReportImagePreview.isOffloadedMediaRef('report_media:abc123'),
-      isTrue,
+      ReportMediaService.extractMimeTypeFromDataUrl(samplePngDataUri),
+      'image/png',
     );
     expect(
-      ReportImagePreview.isOffloadedMediaRef('evidence:ev123'),
-      isTrue,
+      ReportMediaService.buildStoragePath(
+        reportId: 'ILL0036',
+        kind: 'original',
+        mimeType: 'image/jpeg',
+        timestampMs: 1700000000000,
+      ),
+      'reports/ILL0036/original_1700000000000.jpg',
     );
     expect(
-      ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
-      isFalse,
+      ReportMediaService.buildStoragePath(
+        reportId: 'ILL0036',
+        kind: 'scanned',
+        mimeType: 'image/png',
+        timestampMs: 1700000000001,
+      ),
+      'reports/ILL0036/scanned_1700000000001.png',
+    );
+    expect(
+      ReportImagePreview.isValidHttpUrl('https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg'),
+      isTrue,
     );
   });
 
@@ -1955,7 +1963,62 @@ void main() {
     expect(resolvedFlag, isTrue);
   });
 
-  test('AiDetectionService detects image MIME type and ReportMediaService keeps compact data URLs inline',
+  testWidgets(
+      'devModeEnabled toggles DevUserSwitcherOverlay and Simulate GPS on and off dynamically',
+      (WidgetTester tester) async {
+    devModeEnabled.value = false;
+    addTearDown(() => devModeEnabled.value = false);
+
+    final navKey = GlobalKey<NavigatorState>();
+    bool? simFlag;
+    bool? availableFlag;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ValueListenableBuilder<bool>(
+          valueListenable: devModeEnabled,
+          builder: (context, isOn, _) {
+            return DevUserSwitcherOverlay(
+              enabled: isOn,
+              simulateGpsEnabled: isOn,
+              devModeAvailable: true,
+              navigatorKey: navKey,
+              initialPresets: defaultDevUserPresets,
+              currentEmailOverride: 'admin@gmail.com',
+              child: Builder(
+                builder: (innerContext) {
+                  availableFlag =
+                      DevUserSwitcherOverlay.isDevModeAvailable(innerContext);
+                  simFlag =
+                      DevUserSwitcherOverlay.isSimulateGpsEnabled(innerContext);
+                  return const Scaffold(body: Text('BODY'));
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(availableFlag, isTrue);
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+
+    devModeEnabled.value = true;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isTrue);
+    expect(find.text('DEV'), findsOneWidget);
+
+    devModeEnabled.value = false;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+  });
+
+  test('AiDetectionService detects image MIME type and ReportMediaService uploads to Storage',
       () async {
     final pngBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
@@ -1968,11 +2031,28 @@ void main() {
     expect(pngDataUrl, startsWith('data:image/png;base64,'));
     expect(jpgDataUrl, startsWith('data:image/jpeg;base64,'));
 
-    final storedInline = await ReportMediaService().storeImageDataUrl(
+    String? uploadedPath;
+    String? uploadedMime;
+    final mediaService = ReportMediaService(
+      uploader: (bytes, {required path, required contentType}) async {
+        uploadedPath = path;
+        uploadedMime = contentType;
+        return 'https://firebasestorage.googleapis.com/v0/b/cat304/o/test.png';
+      },
+    );
+
+    final downloadUrl = await mediaService.storeImageDataUrl(
       pngDataUrl,
       reportId: 'ILL0036',
+      kind: 'scanned',
     );
-    expect(storedInline, pngDataUrl);
+    expect(
+      downloadUrl,
+      'https://firebasestorage.googleapis.com/v0/b/cat304/o/test.png',
+    );
+    expect(uploadedPath, startsWith('reports/ILL0036/scanned_'));
+    expect(uploadedPath, endsWith('.png'));
+    expect(uploadedMime, 'image/png');
   });
 
   testWidgets(

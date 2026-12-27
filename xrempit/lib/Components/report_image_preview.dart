@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../Services/evidence_upload_service.dart';
 import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
 
@@ -32,11 +31,12 @@ class ReportImagePreview extends StatefulWidget {
   static Uint8List? tryDecodeDataImage(String raw) =>
       ReportMediaService.decodeDataImage(raw);
 
-  static bool isOffloadedMediaRef(String raw) {
-    final trimmed = raw.trim();
-    return ReportMediaService.isMediaRef(trimmed) ||
-        trimmed.startsWith(FirestoreEvidenceStore.refPrefix);
-  }
+  // Legacy offloaded Firestore ref check (commented out after moving to Firebase Storage):
+  // static bool isOffloadedMediaRef(String raw) {
+  //   final trimmed = raw.trim();
+  //   return ReportMediaService.isMediaRef(trimmed) ||
+  //       trimmed.startsWith(FirestoreEvidenceStore.refPrefix);
+  // }
 
   @override
   State<ReportImagePreview> createState() => _ReportImagePreviewState();
@@ -44,7 +44,6 @@ class ReportImagePreview extends StatefulWidget {
 
 class _ReportImagePreviewState extends State<ReportImagePreview> {
   Uint8List? _cachedMemoryBytes;
-  Future<Uint8List?>? _remoteBytesFuture;
 
   @override
   void initState() {
@@ -64,12 +63,6 @@ class _ReportImagePreviewState extends State<ReportImagePreview> {
     final trimmed = widget.url.trim();
     _cachedMemoryBytes = ReportImagePreview.tryDecodeDataImage(trimmed) ??
         ReportMediaService.getCachedBytes(trimmed);
-    if (_cachedMemoryBytes == null &&
-        ReportImagePreview.isOffloadedMediaRef(trimmed)) {
-      _remoteBytesFuture = ReportMediaService().loadMediaBytes(trimmed);
-    } else {
-      _remoteBytesFuture = null;
-    }
   }
 
   void _openFullScreenViewer(BuildContext context, Widget fullImage) {
@@ -192,36 +185,6 @@ class _ReportImagePreviewState extends State<ReportImagePreview> {
 
     if (memoryBytes != null) {
       return _buildMemoryPreview(statusColors, memoryBytes);
-    }
-
-    if (_remoteBytesFuture != null) {
-      return FutureBuilder<Uint8List?>(
-        future: _remoteBytesFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return Container(
-              height: widget.height,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: statusColors.inputFill,
-                borderRadius: BorderRadius.circular(widget.borderRadius),
-                border: Border.all(color: statusColors.cardBorder),
-              ),
-              child: const Center(
-                child: CircularProgressIndicator(strokeWidth: 2.2),
-              ),
-            );
-          }
-          final loadedBytes = snapshot.data;
-          if (loadedBytes == null || loadedBytes.isEmpty) {
-            return _ImageFallback(
-              statusColors: statusColors,
-              borderRadius: widget.borderRadius,
-            );
-          }
-          return _buildMemoryPreview(statusColors, loadedBytes);
-        },
-      );
     }
 
     if (!ReportImagePreview.isValidHttpUrl(trimmedUrl)) {

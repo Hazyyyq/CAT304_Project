@@ -154,29 +154,16 @@ class _ReportScreenState extends State<ReportScreen> {
 
     try {
       final originalPreviewBytes = selectedImageBytes;
-      String originalDataUrl = '';
       String scannedDataUrl = '';
       List<String> aiViolations = const [];
       bool aiOffline = false;
 
       Future<void> processImage() async {
         if (originalPreviewBytes == null) return;
-        final preparedOriginal =
-            await ReportMediaService.prepareBytesForFirestore(
-          originalPreviewBytes,
-          maxBytes: ReportMediaService.inlineDualImageMaxBytes,
-        );
-        originalDataUrl =
-            AiDetectionService.encodeBytesAsDataUrl(preparedOriginal);
         try {
           final aiResult =
               await _aiService.analyzeImageBytes(originalPreviewBytes);
-          if (aiResult.annotatedImageDataUrl.isNotEmpty) {
-            scannedDataUrl =
-                await ReportMediaService.compactDataUrlForFirestore(
-              aiResult.annotatedImageDataUrl,
-            );
-          }
+          scannedDataUrl = aiResult.annotatedImageDataUrl.trim();
           aiViolations = aiResult.violations;
         } catch (e) {
           debugPrint('AI scan skipped: $e');
@@ -201,20 +188,18 @@ class _ReportScreenState extends State<ReportScreen> {
           ? GeoPoint(locDetails.latitude, locDetails.longitude)
           : const GeoPoint(0, 0);
 
-      final imageURL = originalDataUrl.isNotEmpty
-          ? await _reportMediaService.storeImageDataUrl(
-              originalDataUrl,
+      final imageURL = originalPreviewBytes != null
+          ? await _reportMediaService.uploadImageBytes(
+              originalPreviewBytes,
               reportId: reportId,
-              maxInlineLength:
-                  ReportMediaService.inlineDualImageMaxDataUrlLength,
+              kind: 'original',
             )
           : '';
       final scannedImageURL = scannedDataUrl.isNotEmpty
           ? await _reportMediaService.storeImageDataUrl(
               scannedDataUrl,
               reportId: reportId,
-              maxInlineLength:
-                  ReportMediaService.inlineDualImageMaxDataUrlLength,
+              kind: 'scanned',
             )
           : '';
 

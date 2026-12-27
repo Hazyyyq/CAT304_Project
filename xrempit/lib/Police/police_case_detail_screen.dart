@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
@@ -131,6 +132,43 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
   }
 
   void _showEvidenceDialog(BuildContext context, List<String> refs) {
+    final allHttpUrls =
+        refs.isNotEmpty && refs.every(ReportImagePreview.isValidHttpUrl);
+    if (allHttpUrls) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Evidence Attachments'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: refs.map((url) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ReportImagePreview(
+                      url: url,
+                      height: 180,
+                      borderRadius: 8,
+                      fit: BoxFit.cover,
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final service = widget.evidenceService ?? EvidenceUploadService();
     final future = Future.wait<Uint8List?>(
       refs.map((ref) => service.loadBytes(ref).catchError((_) => null)),

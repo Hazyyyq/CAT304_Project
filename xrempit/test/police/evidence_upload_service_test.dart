@@ -24,7 +24,7 @@ class InMemoryEvidenceStore implements EvidenceStorageStore {
 
 void main() {
   test(
-      'uploadAll rejects empty reportDocId, empty bytes, or oversized (>700 KB) image before storing',
+      'uploadAll rejects empty reportDocId, empty bytes, or oversized (>5 MB) image before storing',
       () async {
     final store = InMemoryEvidenceStore();
     final service = EvidenceUploadService(store: store);
@@ -83,5 +83,15 @@ void main() {
     expect(refs, ['evidence:mem-1']);
     expect(await service.loadBytes(refs.single), payload);
     expect(await service.loadBytes('evidence:missing'), isNull);
+  });
+
+  test('FirebaseStorageEvidenceStore.buildStoragePath sanitizes docId and filename',
+      () {
+    final path = FirebaseStorageEvidenceStore.buildStoragePath(
+      reportDocId: 'doc/123',
+      fileName: 'road block photo.jpg',
+      timestampMs: 1700000000000,
+    );
+    expect(path, 'police_evidence/doc_123/1700000000000_road_block_photo.jpg');
   });
 }

@@ -813,22 +813,18 @@ class AiDetectionService {
     };
     final trimmedScanned = scannedImageURL.trim();
     if (trimmedScanned.isNotEmpty) {
-      final compactedScanned =
-          await ReportMediaService.compactDataUrlForFirestore(trimmedScanned);
       updateData['scannedImageURL'] = await mediaService.storeImageDataUrl(
-        compactedScanned,
+        trimmedScanned,
         reportId: reportId,
-        maxInlineLength: ReportMediaService.inlineDualImageMaxDataUrlLength,
+        kind: 'scanned',
       );
     }
     final trimmedOriginal = originalImageURLIfMissing.trim();
     if (trimmedOriginal.isNotEmpty) {
-      final compactedOriginal =
-          await ReportMediaService.compactDataUrlForFirestore(trimmedOriginal);
       updateData['imageURL'] = await mediaService.storeImageDataUrl(
-        compactedOriginal,
+        trimmedOriginal,
         reportId: reportId,
-        maxInlineLength: ReportMediaService.inlineDualImageMaxDataUrlLength,
+        kind: 'original',
       );
     }
     await firestoreDb.collection('reports').doc(docId).update(updateData);
