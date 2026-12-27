@@ -188,6 +188,7 @@ Future<void> auditReportStatusUpdate({
   final batch = firestoreDb.batch();
   batch.update(reportRef, {
     'Status': toStatus,
+    'isResolved': isSolvedStatus(toStatus),
     'updatedAt': FieldValue.serverTimestamp(),
     'updatedBy': adminName,
   });

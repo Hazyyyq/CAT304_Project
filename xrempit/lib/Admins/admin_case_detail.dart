@@ -1019,9 +1019,7 @@ Future<void> showAuditStatusDialog(
   BuildContext context,
   AdminReportItem report,
 ) async {
-  String selectedStatus = adminAuditStatuses.contains(report.status)
-      ? report.status
-      : 'Pending';
+  String selectedStatus = normalizeAuditStatus(report.status);
   String assignedUid = report.assignedOfficerUid;
   String assignedLabel = report.assignedOfficer;
   final noteCtrl = TextEditingController();
