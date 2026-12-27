@@ -92,6 +92,7 @@ class _ReportScreenState extends State<ReportScreen> {
     String reportId, {
     GeoPoint? geoPoint,
     String imageURL = '',
+    String scannedImageURL = '',
     List<String> aiViolations = const [],
   }) async {
     final GeoPoint resolvedGeoPoint;
@@ -115,6 +116,7 @@ class _ReportScreenState extends State<ReportScreen> {
       'Username': userName,
       'UserID': userId,
       if (imageURL.isNotEmpty) 'imageURL': imageURL,
+      if (scannedImageURL.isNotEmpty) 'scannedImageURL': scannedImageURL,
       if (aiViolations.isNotEmpty) 'aiViolations': aiViolations,
     }).timeout(const Duration(seconds: 12));
 
@@ -150,26 +152,34 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() => isLoading = true);
 
     try {
-      String rawDataUrl = '';
+      final originalPreviewBytes = selectedImageBytes;
+      String originalDataUrl = '';
+      String scannedDataUrl = '';
       List<String> aiViolations = const [];
       bool aiOffline = false;
 
       Future<void> processImage() async {
-        if (selectedImageBytes == null) return;
+        if (originalPreviewBytes == null) return;
+        final preparedOriginal =
+            await ReportMediaService.prepareBytesForFirestore(
+          originalPreviewBytes,
+          maxBytes: ReportMediaService.inlineDualImageMaxBytes,
+        );
+        originalDataUrl =
+            AiDetectionService.encodeBytesAsDataUrl(preparedOriginal);
         try {
           final aiResult =
-              await _aiService.analyzeImageBytes(selectedImageBytes!);
-          rawDataUrl = aiResult.annotatedImageDataUrl;
+              await _aiService.analyzeImageBytes(originalPreviewBytes);
+          if (aiResult.annotatedImageDataUrl.isNotEmpty) {
+            scannedDataUrl =
+                await ReportMediaService.compactDataUrlForFirestore(
+              aiResult.annotatedImageDataUrl,
+            );
+          }
           aiViolations = aiResult.violations;
         } catch (e) {
           debugPrint('AI scan skipped: $e');
           aiOffline = true;
-        }
-        if (rawDataUrl.isEmpty) {
-          final prepared = await ReportMediaService.prepareBytesForFirestore(
-            selectedImageBytes!,
-          );
-          rawDataUrl = AiDetectionService.encodeBytesAsDataUrl(prepared);
         }
       }
 
@@ -190,10 +200,20 @@ class _ReportScreenState extends State<ReportScreen> {
           ? GeoPoint(locDetails.latitude, locDetails.longitude)
           : const GeoPoint(0, 0);
 
-      final imageURL = rawDataUrl.isNotEmpty
+      final imageURL = originalDataUrl.isNotEmpty
           ? await _reportMediaService.storeImageDataUrl(
-              rawDataUrl,
+              originalDataUrl,
               reportId: reportId,
+              maxInlineLength:
+                  ReportMediaService.inlineDualImageMaxDataUrlLength,
+            )
+          : '';
+      final scannedImageURL = scannedDataUrl.isNotEmpty
+          ? await _reportMediaService.storeImageDataUrl(
+              scannedDataUrl,
+              reportId: reportId,
+              maxInlineLength:
+                  ReportMediaService.inlineDualImageMaxDataUrlLength,
             )
           : '';
 
@@ -206,11 +226,11 @@ class _ReportScreenState extends State<ReportScreen> {
         reportId,
         geoPoint: geoPoint,
         imageURL: imageURL,
+        scannedImageURL: scannedImageURL,
         aiViolations: aiViolations,
       );
 
-      final previewBytes =
-          ReportMediaService.decodeDataImage(rawDataUrl) ?? selectedImageBytes;
+      final previewBytes = originalPreviewBytes;
 
       if (!mounted) return;
       detailsCtrl.clear();

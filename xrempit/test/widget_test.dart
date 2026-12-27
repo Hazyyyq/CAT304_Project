@@ -16,6 +16,7 @@ import 'package:xrempit/Admins/admin_home.dart';
 import 'package:xrempit/Admins/admin_map_tab.dart';
 import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
+import 'package:xrempit/Components/hotspot_detail_sheet.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
 import 'package:xrempit/Components/map_overlay_layer.dart';
 import 'package:xrempit/Components/map_tile_layer.dart';
@@ -462,6 +463,11 @@ void main() {
     );
 
     expect(find.text('Active (<24h) (1)'), findsOneWidget);
+    expect(find.byIcon(Icons.two_wheeler), findsNothing);
+    expect(
+      find.byIcon(HotspotDetailSheet.iconForType('Illegal Racing')),
+      findsOneWidget,
+    );
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(400, 300));
@@ -1562,7 +1568,7 @@ void main() {
     });
 
     expect(item.isSolved, isTrue);
-    expect(item.assignedOfficer, 'Insp. Johan (PDRM-1042)');
+    expect(item.assignedOfficer, isEmpty);
     expect(item.officerNote, 'Roadblock cleared 4 motorcycles');
     expect(item.updatedAt, ts.toDate());
     expect(item.updatedBy, 'Insp. Johan');

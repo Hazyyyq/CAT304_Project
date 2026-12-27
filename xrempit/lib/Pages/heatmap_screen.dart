@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -18,6 +19,7 @@ import '../Models/police_station.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
+import '../Services/police_action_service.dart';
 import '../Services/proximity_alert_service.dart';
 import '../Services/route_suggestion_service.dart';
 import '../Theme/app_theme.dart';
@@ -45,6 +47,32 @@ bool shouldDisplayPublicMapMarker(
     return !isReportOlderThan24Hours(rawTime.toDate(), now: now);
   }
   return true;
+}
+
+bool shouldDisplayPoliceAssignedMapMarker(Map<String, dynamic> data) {
+  final status = data['Status']?.toString() ?? '';
+  if (!isPublicMapVisibleStatus(status)) return false;
+  final geo = data['GeoPoint'];
+  if (geo is! GeoPoint) return false;
+  return isValidMapLatLng(geo.latitude, geo.longitude);
+}
+
+List<({String docId, Map<String, dynamic> data})> filterPoliceMapEntries(
+  Iterable<({String docId, Map<String, dynamic> data})> entries, {
+  String? prioritizedDocId,
+}) {
+  final active = entries
+      .where((entry) => shouldDisplayPoliceAssignedMapMarker(entry.data))
+      .toList();
+  final cleanPriority = prioritizedDocId?.trim() ?? '';
+  if (cleanPriority.isNotEmpty) {
+    for (final entry in active) {
+      if (entry.docId == cleanPriority) {
+        return [entry];
+      }
+    }
+  }
+  return active;
 }
 
 double calculateBearingDegrees(LatLng from, LatLng to) {
@@ -342,6 +370,8 @@ class HeatmapScreen extends StatefulWidget {
   final bool isPoliceView;
   final RouteSuggestionService? routeService;
   final List<({String docId, Map<String, dynamic> data})>? debugReportEntries;
+  final String? debugPrioritizedReportId;
+  final Future<void> Function()? onClearPrioritizedReport;
 
   const HeatmapScreen({
     super.key,
@@ -349,6 +379,8 @@ class HeatmapScreen extends StatefulWidget {
     this.isPoliceView = false,
     this.routeService,
     this.debugReportEntries,
+    this.debugPrioritizedReportId,
+    this.onClearPrioritizedReport,
   });
 
   @override
@@ -362,7 +394,10 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   final ProximityAlertService _proximityService = ProximityAlertService();
   late RouteSuggestionService _routeService;
   Stream<QuerySnapshot>? _reportsStream;
+  StreamSubscription<String?>? _prioritySubscription;
   StreamSubscription<Position>? _positionSubscription;
+  String _officerUid = '';
+  String? _prioritizedReportId;
 
   LatLng _currentUserLocation = _defaultCenter;
   double _userHeadingDegrees = 0.0;
@@ -389,6 +424,66 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       (widget.enableSimulateGps ??
           DevUserSwitcherOverlay.isSimulateGpsEnabled(context));
 
+  void _configureStreams() {
+    _prioritySubscription?.cancel();
+    _prioritySubscription = null;
+    if (widget.debugReportEntries != null) {
+      _prioritizedReportId = widget.debugPrioritizedReportId?.trim();
+      _isLocating = false;
+      return;
+    }
+
+    if (widget.isPoliceView) {
+      String uid = '';
+      try {
+        uid = FirebaseAuth.instance.currentUser?.uid.trim() ?? '';
+      } catch (_) {
+        uid = '';
+      }
+      _officerUid = uid;
+      _reportsStream = uid.isEmpty
+          ? null
+          : firestoreDb
+              .collection('reports')
+              .where('assignedOfficerUid', isEqualTo: uid)
+              .snapshots();
+      if (uid.isNotEmpty) {
+        _prioritySubscription =
+            watchOfficerPrioritizedReportId(uid).listen((docId) {
+          if (!mounted) return;
+          setState(() => _prioritizedReportId = docId);
+        });
+      }
+    } else {
+      _officerUid = '';
+      _prioritizedReportId = null;
+      _reportsStream = firestoreDb
+          .collection('reports')
+          .where('Status', whereIn: const ['Pending', 'In Progress'])
+          .snapshots();
+    }
+  }
+
+  Future<void> _clearPrioritizedCase() async {
+    if (widget.onClearPrioritizedReport != null) {
+      await widget.onClearPrioritizedReport!();
+    } else if (_officerUid.isNotEmpty) {
+      await setOfficerPrioritizedReport(
+        officerUid: _officerUid,
+        reportDocId: null,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _prioritizedReportId = null;
+      _lastAutoRoutedNewestDocId = null;
+      _routedDocId = null;
+      _routedDestination = null;
+      _activeSuggestedRoute = null;
+      _officerToCaseRoute = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -397,14 +492,9 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       _seedImmediateCivilianRoute(_currentUserLocation);
       unawaited(_refreshCivilianRoute(_currentUserLocation));
     }
+    _configureStreams();
     if (widget.debugReportEntries == null) {
-      _reportsStream = firestoreDb
-          .collection('reports')
-          .where('Status', whereIn: const ['Pending', 'In Progress'])
-          .snapshots();
       _initLiveLocationTracking();
-    } else {
-      _isLocating = false;
     }
   }
 
@@ -414,7 +504,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     if (widget.routeService != oldWidget.routeService) {
       _routeService = widget.routeService ?? RouteSuggestionService();
     }
-    if (widget.isPoliceView != oldWidget.isPoliceView) {
+    if (widget.debugPrioritizedReportId != oldWidget.debugPrioritizedReportId &&
+        widget.debugReportEntries != null) {
+      _prioritizedReportId = widget.debugPrioritizedReportId?.trim();
+    }
+    if (widget.isPoliceView != oldWidget.isPoliceView ||
+        widget.debugReportEntries != oldWidget.debugReportEntries) {
+      _configureStreams();
       if (widget.isPoliceView) {
         _civilianStationRoute = null;
         _lastAutoRoutedNewestDocId = null;
@@ -431,6 +527,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   @override
   void dispose() {
+    _prioritySubscription?.cancel();
     _positionSubscription?.cancel();
     _mapController.dispose();
     super.dispose();
@@ -731,50 +828,51 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   void _syncAutoSuggestedRoute(
-    List<({String docId, Map<String, dynamic> data})> entries,
-  ) {
+    List<({String docId, Map<String, dynamic> data})> visibleEntries, {
+    ({String docId, Map<String, dynamic> data})? prioritizedEntry,
+  }) {
     if (!widget.isPoliceView) return;
-    final newest = pickAutoRoutedReportMapEntry(entries);
 
-    if (newest == null) {
-      if (_activeSuggestedRoute != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() {
-            _routedDocId = null;
-            _routedDestination = null;
-            _activeSuggestedRoute = null;
-            _officerToCaseRoute = null;
-          });
-        });
-      }
+    if (prioritizedEntry != null) {
+      if (_lastAutoRoutedNewestDocId == prioritizedEntry.docId) return;
+
+      _lastAutoRoutedNewestDocId = prioritizedEntry.docId;
+      final geo = prioritizedEntry.data['GeoPoint'] as GeoPoint;
+      final destination = LatLng(geo.latitude, geo.longitude);
+      final label =
+          (prioritizedEntry.data['ID'] ?? prioritizedEntry.docId).toString();
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _assignSuggestedRoute(
+          docId: prioritizedEntry.docId,
+          reportLabel: label,
+          destination: destination,
+        );
+      });
       return;
+    }
+
+    final clearedAutoRoute = _lastAutoRoutedNewestDocId != null;
+    if (clearedAutoRoute) {
+      _lastAutoRoutedNewestDocId = null;
     }
 
     final currentStillVisible = _routedDocId != null &&
-        entries.any(
-          (e) =>
-              e.docId == _routedDocId && shouldDisplayPublicMapMarker(e.data),
-        );
+        visibleEntries.any((e) => e.docId == _routedDocId);
 
-    final isBrandNewNewest = newest.docId != _lastAutoRoutedNewestDocId;
-    if (!isBrandNewNewest && (currentStillVisible || _routedDocId == null)) {
-      return;
+    if (_activeSuggestedRoute != null &&
+        (clearedAutoRoute || !currentStillVisible)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _routedDocId = null;
+          _routedDestination = null;
+          _activeSuggestedRoute = null;
+          _officerToCaseRoute = null;
+        });
+      });
     }
-
-    _lastAutoRoutedNewestDocId = newest.docId;
-    final geo = newest.data['GeoPoint'] as GeoPoint;
-    final destination = LatLng(geo.latitude, geo.longitude);
-    final label = (newest.data['ID'] ?? newest.docId).toString();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _assignSuggestedRoute(
-        docId: newest.docId,
-        reportLabel: label,
-        destination: destination,
-      );
-    });
   }
 
   void _evaluateProximityAlerts(List<NearbyHotspot> nearbyHotspots) {
@@ -834,6 +932,12 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       );
     }
 
+    if (_reportsStream == null) {
+      return Scaffold(
+        body: _buildMapBody(context, const []),
+      );
+    }
+
     return Scaffold(
       body: StreamBuilder<QuerySnapshot>(
         stream: _reportsStream,
@@ -869,13 +973,32 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
 
+    final List<({String docId, Map<String, dynamic> data})> visibleEntries;
+    ({String docId, Map<String, dynamic> data})? activePrioritizedEntry;
+
     if (widget.isPoliceView) {
-      _syncAutoSuggestedRoute(reportEntries);
+      visibleEntries = filterPoliceMapEntries(
+        reportEntries,
+        prioritizedDocId: _prioritizedReportId,
+      );
+      final cleanPriority = _prioritizedReportId?.trim() ?? '';
+      if (cleanPriority.isNotEmpty &&
+          visibleEntries.length == 1 &&
+          visibleEntries.first.docId == cleanPriority) {
+        activePrioritizedEntry = visibleEntries.first;
+      }
+      _syncAutoSuggestedRoute(
+        visibleEntries,
+        prioritizedEntry: activePrioritizedEntry,
+      );
+    } else {
+      visibleEntries = reportEntries;
     }
+
     final List<NearbyHotspot> nearbyHotspots =
         _proximityService.findHotspotsFromEntries(
       userLocation: _currentUserLocation,
-      entries: reportEntries,
+      entries: visibleEntries,
     );
     _evaluateProximityAlerts(nearbyHotspots);
 
@@ -976,11 +1099,14 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               }).toList(),
             ),
             MarkerLayer(
-              markers: reportEntries
+              markers: visibleEntries
                   .map((entry) {
                     final docId = entry.docId;
                     final data = entry.data;
-                    if (!shouldDisplayPublicMapMarker(data)) return null;
+                    final isVisibleMarker = widget.isPoliceView
+                        ? shouldDisplayPoliceAssignedMapMarker(data)
+                        : shouldDisplayPublicMapMarker(data);
+                    if (!isVisibleMarker) return null;
 
                     final geo = data['GeoPoint'] as GeoPoint;
                     final point = LatLng(geo.latitude, geo.longitude);
@@ -1106,6 +1232,66 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                         )
                     : null,
               ),
+              if (widget.isPoliceView && activePrioritizedEntry != null) ...[
+                const SizedBox(height: 8),
+                Material(
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(14),
+                  color: theme.colorScheme.surface.withValues(alpha: 0.96),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.push_pin,
+                          size: 15,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Prioritized: #${(activePrioritizedEntry.data['ID'] ?? activePrioritizedEntry.docId).toString()}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: _clearPrioritizedCase,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              'Show All',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               if (widget.isPoliceView && activePoliceRoute != null) ...[
                 const SizedBox(height: 8),
                 Material(

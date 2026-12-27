@@ -212,8 +212,10 @@ void main() {
   });
 
   testWidgets(
-      'updates top status from live actions, handles evidence loading/error, and opens PoliceActionFormScreen',
+      'keeps top status synced to live reportStream over stale action entries, handles evidence loading/error, and opens PoliceActionFormScreen',
       (tester) async {
+    final reportController = StreamController<ReportDetails>.broadcast();
+    addTearDown(reportController.close);
     final store = StubActionStore();
     addTearDown(store.close);
     final evidenceGate = Completer<void>();
@@ -230,7 +232,8 @@ void main() {
       MaterialApp(
         theme: AppTheme.light(),
         home: PoliceCaseDetailScreen(
-          report: sampleReport(status: 'Pending'),
+          report: sampleReport(status: 'In Progress'),
+          reportStream: reportController.stream,
           actionService: PoliceActionService(store: store),
           evidenceService: EvidenceUploadService(store: evidenceStore),
           now: DateTime(2026, 12, 13, 20, 0),
@@ -239,7 +242,9 @@ void main() {
     );
 
     expect(find.textContaining('Visible on public map'), findsOneWidget);
+    expect(find.text('IN PROGRESS'), findsOneWidget);
 
+    // Historical police action says Resolved, but Admin set report back to In Progress
     store.controller.add([
       PoliceActionReport(
         id: 'act-1',
@@ -260,8 +265,17 @@ void main() {
     ]);
     await tester.pump();
 
-    // Top overview card must reflect Resolved status immediately
+    // Top overview card must stay synced to reports/{docId}.Status (In Progress),
+    // while timeline keeps showing the historical action's Resolved badge.
+    expect(find.text('IN PROGRESS'), findsOneWidget);
+    expect(find.text('RESOLVED'), findsOneWidget);
+    expect(find.textContaining('Visible on public map'), findsOneWidget);
+
+    // Live update on reportStream updates top overview immediately
+    reportController.add(sampleReport(status: 'Resolved'));
+    await tester.pump();
     expect(find.text('Cleared from public map (Resolved)'), findsOneWidget);
+    expect(find.text('IN PROGRESS'), findsNothing);
 
     await tester.tap(find.text('View Evidence'));
     await tester.pump();

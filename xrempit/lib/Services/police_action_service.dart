@@ -4,6 +4,40 @@ import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
 import 'firestore_service.dart';
 
+bool shouldClearOfficerPriorityForStatus(String status) {
+  final parsed = parseCaseStatus(status);
+  return parsed == CaseStatus.resolved || parsed == CaseStatus.unresolved;
+}
+
+Stream<String?> watchOfficerPrioritizedReportId(String officerUid) {
+  final cleanUid = officerUid.trim();
+  if (cleanUid.isEmpty) {
+    return Stream<String?>.value(null);
+  }
+  return firestoreDb.collection('users').doc(cleanUid).snapshots().map((doc) {
+    final raw = doc.data()?['prioritizedReportId']?.toString().trim() ?? '';
+    return raw.isEmpty ? null : raw;
+  });
+}
+
+Future<void> setOfficerPrioritizedReport({
+  required String officerUid,
+  String? reportDocId,
+}) async {
+  final cleanUid = officerUid.trim();
+  if (cleanUid.isEmpty) return;
+  final cleanDocId = reportDocId?.trim() ?? '';
+  final userRef = firestoreDb.collection('users').doc(cleanUid);
+  if (cleanDocId.isEmpty) {
+    await userRef.update({'prioritizedReportId': FieldValue.delete()});
+  } else {
+    await userRef.set(
+      {'prioritizedReportId': cleanDocId},
+      SetOptions(merge: true),
+    );
+  }
+}
+
 abstract class PoliceActionStore {
   Future<void> commitAction({
     required String reportDocId,
@@ -27,6 +61,26 @@ class FirestorePoliceActionStore implements PoliceActionStore {
 
     batch.set(actionDoc, actionData);
     batch.update(reportDoc, reportUpdates);
+
+    final nextStatus = (reportUpdates['Status'] ?? '').toString();
+    final officerUid = (actionData['officerUid'] ?? '').toString().trim();
+    if (shouldClearOfficerPriorityForStatus(nextStatus) &&
+        officerUid.isNotEmpty) {
+      final userRef = firestoreDb.collection('users').doc(officerUid);
+      try {
+        final userSnap = await userRef.get();
+        final currentPrioritized =
+            userSnap.data()?['prioritizedReportId']?.toString().trim() ?? '';
+        if (currentPrioritized == reportDocId) {
+          batch.update(userRef, {
+            'prioritizedReportId': FieldValue.delete(),
+          });
+        }
+      } catch (_) {
+        // Do not block police action submission if priority lookup fails.
+      }
+    }
+
     await batch.commit();
   }
 

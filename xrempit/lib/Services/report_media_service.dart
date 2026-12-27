@@ -10,6 +10,8 @@ import 'firestore_service.dart';
 class ReportMediaService {
   static const String refPrefix = 'report_media:';
   static const int inlineMaxDataUrlLength = 750000;
+  static const int inlineDualImageMaxBytes = 240000;
+  static const int inlineDualImageMaxDataUrlLength = 380000;
   static const int _maxCacheEntries = 40;
   static final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
 
@@ -85,18 +87,36 @@ class ReportMediaService {
     return best;
   }
 
+  static Future<String> compactDataUrlForFirestore(
+    String dataUrl, {
+    int maxBytes = inlineDualImageMaxBytes,
+  }) async {
+    final trimmed = dataUrl.trim();
+    if (!trimmed.startsWith('data:image/')) return trimmed;
+    final decoded = decodeDataImage(trimmed);
+    if (decoded == null || decoded.length <= maxBytes) return trimmed;
+    final prepared = await prepareBytesForFirestore(
+      decoded,
+      maxBytes: maxBytes,
+    );
+    if (prepared.length >= decoded.length) return trimmed;
+    return 'data:image/png;base64,${base64Encode(prepared)}';
+  }
+
   /// Stores compact images inline as `data:image/...` and offloads oversized payloads to `report_media/`.
   Future<String> storeImageDataUrl(
     String dataUrl, {
     String reportId = '',
     bool fallbackToInlineOnDenied = true,
+    int? maxInlineLength,
   }) async {
     final trimmed = dataUrl.trim();
     if (trimmed.isEmpty || !trimmed.startsWith('data:image/')) {
       return trimmed;
     }
 
-    if (trimmed.length <= inlineMaxDataUrlLength) {
+    final inlineLimit = maxInlineLength ?? inlineMaxDataUrlLength;
+    if (trimmed.length <= inlineLimit) {
       return trimmed;
     }
 

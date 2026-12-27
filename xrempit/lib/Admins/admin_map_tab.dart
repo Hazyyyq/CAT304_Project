@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../Components/hotspot_detail_sheet.dart';
 import '../Components/map_tile_layer.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
@@ -61,6 +62,18 @@ class _AdminMapTabState extends State<AdminMapTab> {
               children: [
                 Row(
                   children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: HotspotDetailSheet.colorForType(report.type)
+                          .withValues(alpha: 0.14),
+                      foregroundColor:
+                          HotspotDetailSheet.colorForType(report.type),
+                      child: Icon(
+                        HotspotDetailSheet.iconForType(report.type),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -93,10 +106,10 @@ class _AdminMapTabState extends State<AdminMapTab> {
                     StatusPill(status: report.status, type: report.type),
                   ],
                 ),
-                if (report.imageURL.isNotEmpty) ...[
+                if (report.adminDisplayImageUrl.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   ReportImagePreview(
-                    url: report.imageURL,
+                    url: report.adminDisplayImageUrl,
                     height: 150,
                   ),
                 ],
@@ -159,8 +172,31 @@ class _AdminMapTabState extends State<AdminMapTab> {
   bool _hasSafeMapPoint(GeoPoint? point) =>
       point != null && isValidMapLatLng(point.latitude, point.longitude);
 
+  Widget _buildLegendDot(Color color, String label, ThemeData theme) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
 
     final visibleReports = widget.reports.where((item) {
@@ -194,92 +230,147 @@ class _AdminMapTabState extends State<AdminMapTab> {
           }).toList(),
         ),
         Expanded(
-          child: FlutterMap(
-            options: MapOptions(
-              initialCenter: const LatLng(5.3542, 100.3008),
-              initialZoom: 14.5,
-              minZoom: 4.0,
-              maxZoom: 18.5,
-              cameraConstraint: CameraConstraint.containCenter(
-                bounds: LatLngBounds(
-                  const LatLng(-80.0, -180.0),
-                  const LatLng(80.0, 180.0),
-                ),
-              ),
-            ),
+          child: Stack(
             children: [
-              buildXRempitTileLayer(),
-              MarkerLayer(
-                markers: kPenangPoliceStations.map((station) {
-                  return Marker(
-                    width: 34,
-                    height: 34,
-                    point: station.coordinates,
-                    child: PoliceStationMapMarker(
-                      station: station,
-                      onTap: () =>
-                          showPoliceStationDetailSheet(context, station),
+              FlutterMap(
+                options: MapOptions(
+                  initialCenter: const LatLng(5.3542, 100.3008),
+                  initialZoom: 14.5,
+                  minZoom: 4.0,
+                  maxZoom: 18.5,
+                  cameraConstraint: CameraConstraint.containCenter(
+                    bounds: LatLngBounds(
+                      const LatLng(-80.0, -180.0),
+                      const LatLng(80.0, 180.0),
                     ),
-                  );
-                }).toList(),
-              ),
-              MarkerLayer(
-                markers: visibleReports.map((report) {
-                  final geoPoint = report.geoPoint!;
-                  final isSelected = _selectedDocId == report.docId;
-                  final pinColor = statusColors.colorForStatus(
-                    report.status,
-                    type: report.type,
-                  );
-
-                  return Marker(
-                    width: 34,
-                    height: 34,
-                    point: LatLng(geoPoint.latitude, geoPoint.longitude),
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() => _selectedDocId = report.docId);
-                        _showPinPreview(report);
-                      },
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(
-                          begin: 1.0,
-                          end: isSelected ? 1.35 : 1.0,
+                  ),
+                ),
+                children: [
+                  buildXRempitTileLayer(),
+                  MarkerLayer(
+                    markers: kPenangPoliceStations.map((station) {
+                      return Marker(
+                        width: 36,
+                        height: 36,
+                        point: station.coordinates,
+                        child: PoliceStationMapMarker(
+                          station: station,
+                          onTap: () =>
+                              showPoliceStationDetailSheet(context, station),
                         ),
-                        duration: const Duration(milliseconds: 200),
-                        builder: (context, scale, _) {
-                          return Transform.scale(
-                            scale: scale,
-                            child: Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: pinColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 2.5,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black38,
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.two_wheeler,
-                                size: 13,
-                                color: Colors.white,
-                              ),
+                      );
+                    }).toList(),
+                  ),
+                  MarkerLayer(
+                    markers: visibleReports.map((report) {
+                      final geoPoint = report.geoPoint!;
+                      final isSelected = _selectedDocId == report.docId;
+                      final pinColor =
+                          HotspotDetailSheet.colorForType(report.type);
+
+                      return Marker(
+                        width: 40,
+                        height: 40,
+                        point: LatLng(geoPoint.latitude, geoPoint.longitude),
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() => _selectedDocId = report.docId);
+                            _showPinPreview(report);
+                          },
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 1.0,
+                              end: isSelected ? 1.25 : 1.0,
                             ),
-                          );
-                        },
+                            duration: const Duration(milliseconds: 200),
+                            builder: (context, scale, _) {
+                              return Transform.scale(
+                                scale: scale,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: pinColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2.0,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color:
+                                            pinColor.withValues(alpha: 0.45),
+                                        blurRadius: 8,
+                                        spreadRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    HotspotDetailSheet.iconForType(report.type),
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+              Positioned(
+                bottom: 14,
+                left: 12,
+                right: 12,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Material(
+                    elevation: 2,
+                    borderRadius: BorderRadius.circular(14),
+                    color: theme.colorScheme.surface.withValues(alpha: 0.94),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: statusColors.cardBorder),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        children: [
+                          _buildLegendDot(
+                            HotspotDetailSheet.colorForType('Illegal Racing'),
+                            'Racing',
+                            theme,
+                          ),
+                          _buildLegendDot(
+                            HotspotDetailSheet.colorForType('Accident'),
+                            'Accident',
+                            theme,
+                          ),
+                          _buildLegendDot(
+                            HotspotDetailSheet.colorForType('Gathering'),
+                            'Gathering',
+                            theme,
+                          ),
+                          _buildLegendDot(
+                            HotspotDetailSheet.colorForType('Other'),
+                            'Other',
+                            theme,
+                          ),
+                          _buildLegendDot(
+                            const Color(0xFF1E3A8A),
+                            'Police Station',
+                            theme,
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                }).toList(),
+                  ),
+                ),
               ),
             ],
           ),
