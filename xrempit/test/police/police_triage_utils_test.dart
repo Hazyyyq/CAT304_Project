@@ -140,4 +140,34 @@ void main() {
     );
     expect(gelugorInProgress.map((r) => r.reportId).toList(), ['ILL0003']);
   });
+
+  test(
+      'canPrioritizeStatus, resolveEffectivePrioritizedDocId, and prioritized-first sorting',
+      () {
+    expect(canPrioritizeStatus('Pending'), isTrue);
+    expect(canPrioritizeStatus('In Progress'), isTrue);
+    expect(canPrioritizeStatus('Resolved'), isFalse);
+    expect(canPrioritizeStatus('Solved'), isFalse);
+    expect(canPrioritizeStatus('Unresolved'), isFalse);
+
+    final reports = [
+      makeReport(id: 'ILL0010', status: 'Pending'),
+      makeReport(id: 'ILL0011', status: 'In Progress'),
+      makeReport(id: 'ILL0012', status: 'Resolved'),
+    ];
+
+    expect(
+      resolveEffectivePrioritizedDocId(reports, 'doc-ILL0011'),
+      'doc-ILL0011',
+    );
+    // Resolved or unassigned cases cannot stay prioritized
+    expect(resolveEffectivePrioritizedDocId(reports, 'doc-ILL0012'), isNull);
+    expect(resolveEffectivePrioritizedDocId(reports, 'doc-OTHER'), isNull);
+
+    final sorted = filterAndSortPoliceReports(
+      reports,
+      prioritizedDocId: 'doc-ILL0011',
+    );
+    expect(sorted.first.reportId, 'ILL0011');
+  });
 }

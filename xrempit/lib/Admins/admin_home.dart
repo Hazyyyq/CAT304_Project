@@ -258,7 +258,8 @@ class _AdminHomePageState extends State<AdminHomePage> {
                         final formattedTime = DateFormat('dd MMM yyyy · HH:mm')
                             .format(report.timestamp);
                         final expired24h = report.isOlderThan24h();
-                        final hasImage = report.imageURL.trim().isNotEmpty;
+                        final displayImageUrl = report.adminDisplayImageUrl;
+                        final hasImage = displayImageUrl.trim().isNotEmpty;
 
                         final infoColumn = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,6 +376,34 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                 color: statusColors.mutedText,
                               ),
                             ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.local_police_outlined,
+                                  size: 15,
+                                  color: report.assignedOfficer.isNotEmpty
+                                      ? statusColors.inProgress
+                                      : statusColors.mutedText,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    report.assignedOfficer.isNotEmpty
+                                        ? 'Assigned: ${report.assignedOfficer}'
+                                        : 'Unassigned',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: report.assignedOfficer.isNotEmpty
+                                          ? statusColors.inProgress
+                                          : statusColors.mutedText,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         );
 
@@ -405,7 +434,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                             width: thumbSize,
                                             height: thumbSize,
                                             child: ReportImagePreview(
-                                              url: report.imageURL,
+                                              url: displayImageUrl,
                                               height: thumbSize,
                                               fit: BoxFit.cover,
                                             ),

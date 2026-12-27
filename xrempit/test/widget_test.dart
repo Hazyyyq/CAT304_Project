@@ -1562,7 +1562,7 @@ void main() {
     });
 
     expect(item.isSolved, isTrue);
-    expect(item.assignedOfficer, 'Insp. Johan (PDRM-1042)');
+    expect(item.assignedOfficer, isEmpty);
     expect(item.officerNote, 'Roadblock cleared 4 motorcycles');
     expect(item.updatedAt, ts.toDate());
     expect(item.updatedBy, 'Insp. Johan');

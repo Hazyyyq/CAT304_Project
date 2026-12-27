@@ -22,6 +22,9 @@ import 'police_triage_utils.dart';
 
 class PoliceHomePage extends StatefulWidget {
   final Stream<List<ReportDetails>>? reportsStream;
+  final Stream<String?>? prioritizedReportStream;
+  final Future<void> Function(String? reportDocId)? onSetPrioritizedReport;
+  final String? currentOfficerUid;
   final PoliceActionService? actionService;
   final EvidenceUploadService? evidenceService;
   final Future<void> Function(GeoPoint point)? onOpenMap;
@@ -32,6 +35,9 @@ class PoliceHomePage extends StatefulWidget {
   const PoliceHomePage({
     super.key,
     this.reportsStream,
+    this.prioritizedReportStream,
+    this.onSetPrioritizedReport,
+    this.currentOfficerUid,
     this.actionService,
     this.evidenceService,
     this.onOpenMap,
@@ -47,20 +53,54 @@ class PoliceHomePage extends StatefulWidget {
 class _PoliceHomePageState extends State<PoliceHomePage> {
   final TextEditingController _searchCtrl = TextEditingController();
   late Stream<List<ReportDetails>> _reportsStream;
+  late Stream<String?> _prioritizedStream;
+  String _officerUid = '';
   String _selectedFilter = 'All';
   String _searchQuery = '';
+  bool _updatingPriority = false;
+
+  String _resolveOfficerUid() {
+    if (widget.currentOfficerUid != null) {
+      return widget.currentOfficerUid!.trim();
+    }
+    if (widget.reportsStream != null && widget.prioritizedReportStream == null) {
+      return '';
+    }
+    try {
+      return FirebaseAuth.instance.currentUser?.uid.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Stream<String?> _toBroadcastPriorityStream(Stream<String?> stream) {
+    return stream.isBroadcast ? stream : stream.asBroadcastStream();
+  }
 
   @override
   void initState() {
     super.initState();
+    _officerUid = _resolveOfficerUid();
     _reportsStream = widget.reportsStream ?? _createLiveReportsStream();
+    _prioritizedStream = _toBroadcastPriorityStream(
+      widget.prioritizedReportStream ?? _createPrioritizedStream(),
+    );
   }
 
   @override
   void didUpdateWidget(covariant PoliceHomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.reportsStream != oldWidget.reportsStream) {
+    final nextUid = _resolveOfficerUid();
+    if (widget.reportsStream != oldWidget.reportsStream ||
+        nextUid != _officerUid) {
+      _officerUid = nextUid;
       _reportsStream = widget.reportsStream ?? _createLiveReportsStream();
+    }
+    if (widget.prioritizedReportStream != oldWidget.prioritizedReportStream ||
+        nextUid != _officerUid) {
+      _prioritizedStream = _toBroadcastPriorityStream(
+        widget.prioritizedReportStream ?? _createPrioritizedStream(),
+      );
     }
   }
 
@@ -71,15 +111,49 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
   }
 
   Stream<List<ReportDetails>> _createLiveReportsStream() {
+    if (_officerUid.isEmpty) {
+      return Stream.value(const <ReportDetails>[]);
+    }
     return firestoreDb
         .collection('reports')
-        .orderBy('Time', descending: true)
-        .limit(200)
+        .where('assignedOfficerUid', isEqualTo: _officerUid)
         .snapshots()
         .map(
           (snapshot) =>
               snapshot.docs.map(ReportDetails.fromFirestore).toList(),
         );
+  }
+
+  Stream<String?> _createPrioritizedStream() {
+    if (_officerUid.isEmpty) {
+      return Stream<String?>.value(null).asBroadcastStream();
+    }
+    return watchOfficerPrioritizedReportId(_officerUid).asBroadcastStream();
+  }
+
+  Future<void> _setPrioritized(String? nextDocId) async {
+    if (_updatingPriority) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _updatingPriority = true);
+    try {
+      if (widget.onSetPrioritizedReport != null) {
+        await widget.onSetPrioritizedReport!(nextDocId);
+      } else {
+        await setOfficerPrioritizedReport(
+          officerUid: _officerUid,
+          reportDocId: nextDocId,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to update priority: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _updatingPriority = false);
+      }
+    }
   }
 
   Future<void> _handleOpenMap(GeoPoint point) async {
@@ -202,101 +276,182 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1000),
-          child: StreamBuilder<List<ReportDetails>>(
-            stream: _reportsStream,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Failed to load reports. Please check your connection.',
-                      style: TextStyle(color: theme.colorScheme.error),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                );
-              }
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
+          child: StreamBuilder<String?>(
+            stream: _prioritizedStream,
+            builder: (context, prioritySnapshot) {
+              final rawPrioritizedDocId = prioritySnapshot.data;
+              return StreamBuilder<List<ReportDetails>>(
+                stream: _reportsStream,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Failed to load reports. Please check your connection.',
+                          style: TextStyle(color: theme.colorScheme.error),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
-              final allReports = snapshot.data ?? const <ReportDetails>[];
-              final visibleReports = filterAndSortPoliceReports(
-                allReports,
-                filter: _selectedFilter,
-                query: _searchQuery,
-              );
+                  final allReports = snapshot.data ?? const <ReportDetails>[];
+                  final effectivePrioritizedDocId =
+                      resolveEffectivePrioritizedDocId(
+                    allReports,
+                    rawPrioritizedDocId,
+                  );
+                  ReportDetails? prioritizedReport;
+                  if (effectivePrioritizedDocId != null) {
+                    for (final item in allReports) {
+                      if (item.docId == effectivePrioritizedDocId) {
+                        prioritizedReport = item;
+                        break;
+                      }
+                    }
+                  }
+                  final visibleReports = filterAndSortPoliceReports(
+                    allReports,
+                    filter: _selectedFilter,
+                    query: _searchQuery,
+                    prioritizedDocId: effectivePrioritizedDocId,
+                  );
 
-              return Column(
-                children: [
-                  ReportSearchFilterBar(
-                    searchController: _searchCtrl,
-                    searchQuery: _searchQuery,
-                    onSearchChanged: (value) {
-                      setState(() => _searchQuery = value);
-                    },
-                    onClearSearch: () {
-                      _searchCtrl.clear();
-                      setState(() => _searchQuery = '');
-                    },
-                    primaryFilters: policeFilters.map((filter) {
-                      final count = allReports
-                          .where((r) => matchesPoliceFilter(filter, r))
-                          .length;
-                      return ReportFilterChipData(
-                        label: '$filter ($count)',
-                        selected: _selectedFilter == filter,
-                        onSelected: (_) {
-                          setState(() => _selectedFilter = filter);
+                  return Column(
+                    children: [
+                      ReportSearchFilterBar(
+                        searchController: _searchCtrl,
+                        searchQuery: _searchQuery,
+                        onSearchChanged: (value) {
+                          setState(() => _searchQuery = value);
                         },
-                      );
-                    }).toList(),
-                  ),
-                  Expanded(
-                    child: visibleReports.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.local_police_outlined,
-                                    size: 46,
-                                    color: statusColors.mutedText,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    _searchQuery.trim().isNotEmpty
-                                        ? 'No reports match "${_searchQuery.trim()}"'
-                                        : 'No $_selectedFilter reports found',
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            itemCount: visibleReports.length,
-                            itemBuilder: (context, index) {
-                              final report = visibleReports[index];
-                              return _buildReportCard(
-                                context,
-                                report,
-                                theme,
-                                statusColors,
-                              );
+                        onClearSearch: () {
+                          _searchCtrl.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                        primaryFilters: policeFilters.map((filter) {
+                          final count = allReports
+                              .where((r) => matchesPoliceFilter(filter, r))
+                              .length;
+                          return ReportFilterChipData(
+                            label: '$filter ($count)',
+                            selected: _selectedFilter == filter,
+                            onSelected: (_) {
+                              setState(() => _selectedFilter = filter);
                             },
+                          );
+                        }).toList(),
+                      ),
+                      if (prioritizedReport != null)
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
                           ),
-                  ),
-                ],
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: theme.colorScheme.primary
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.push_pin,
+                                size: 16,
+                                color: theme.colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Prioritized: ${prioritizedReport.reportId.trim().isEmpty ? prioritizedReport.docId : prioritizedReport.reportId} · Live Map filtered to this case',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              TextButton(
+                                onPressed: _updatingPriority
+                                    ? null
+                                    : () => _setPrioritized(null),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Clear'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Expanded(
+                        child: visibleReports.isEmpty
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.local_police_outlined,
+                                        size: 46,
+                                        color: statusColors.mutedText,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        _searchQuery.trim().isNotEmpty
+                                            ? 'No reports match "${_searchQuery.trim()}"'
+                                            : (allReports.isEmpty
+                                                ? 'No cases assigned to you yet'
+                                                : 'No $_selectedFilter reports found'),
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                                itemCount: visibleReports.length,
+                                itemBuilder: (context, index) {
+                                  final report = visibleReports[index];
+                                  return _buildReportCard(
+                                    context,
+                                    report,
+                                    theme,
+                                    statusColors,
+                                    isPrioritized:
+                                        effectivePrioritizedDocId ==
+                                            report.docId,
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -309,8 +464,9 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
     BuildContext context,
     ReportDetails report,
     ThemeData theme,
-    XRempitStatusColors statusColors,
-  ) {
+    XRempitStatusColors statusColors, {
+    bool isPrioritized = false,
+  }) {
     final displayId =
         report.reportId.trim().isEmpty ? report.docId : report.reportId;
     final displayType =
@@ -321,6 +477,7 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
         DateFormat('dd MMM yyyy · HH:mm').format(report.timestamp);
     final validGeo = hasValidGeoPoint(report.geoPoint);
     final hasImage = report.imageURL.trim().isNotEmpty;
+    final allowPrioritize = canPrioritizeStatus(report.status);
 
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,6 +513,40 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
               ),
             ),
             StatusPill(status: report.status, type: report.type),
+            if (isPrioritized)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.push_pin,
+                      size: 12,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'PRIORITIZED',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: theme.colorScheme.primary,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 10),
@@ -446,6 +637,10 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                     evidenceService: widget.evidenceService,
                     onOpenMap: widget.onOpenMap,
                     now: widget.now,
+                    prioritizedReportStream: _prioritizedStream,
+                    initialPrioritizedDocId:
+                        isPrioritized ? report.docId : null,
+                    onSetPrioritizedReport: _setPrioritized,
                   ),
                 ),
               );
@@ -474,12 +669,39 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
             icon: const Icon(Icons.comment_outlined, size: 18),
             label: const Text('Comments'),
           ),
+          if (allowPrioritize) ...[
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              onPressed: _updatingPriority
+                  ? null
+                  : () => _setPrioritized(isPrioritized ? null : report.docId),
+              style: isPrioritized
+                  ? OutlinedButton.styleFrom(
+                      foregroundColor: theme.colorScheme.primary,
+                      side: BorderSide(color: theme.colorScheme.primary),
+                      backgroundColor:
+                          theme.colorScheme.primary.withValues(alpha: 0.08),
+                    )
+                  : null,
+              icon: Icon(
+                isPrioritized ? Icons.push_pin : Icons.push_pin_outlined,
+                size: 18,
+              ),
+              label: Text(isPrioritized ? 'Prioritized' : 'Prioritize'),
+            ),
+          ],
         ],
       ),
     );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      shape: isPrioritized
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: theme.colorScheme.primary, width: 1.5),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

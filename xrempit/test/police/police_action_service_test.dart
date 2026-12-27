@@ -90,4 +90,13 @@ void main() {
     expect(fakeStore.saved.length, 1);
     expect(emitted.single.reportCode, 'ILL0099');
   });
+
+  test('shouldClearOfficerPriorityForStatus clears only on Resolved and Unresolved',
+      () {
+    expect(shouldClearOfficerPriorityForStatus('Resolved'), isTrue);
+    expect(shouldClearOfficerPriorityForStatus('Solved'), isTrue);
+    expect(shouldClearOfficerPriorityForStatus('Unresolved'), isTrue);
+    expect(shouldClearOfficerPriorityForStatus('Pending'), isFalse);
+    expect(shouldClearOfficerPriorityForStatus('In Progress'), isFalse);
+  });
 }

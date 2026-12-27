@@ -22,6 +22,9 @@ class PoliceCaseDetailScreen extends StatefulWidget {
   final Future<void> Function(GeoPoint point)? onOpenMap;
   final VoidCallback? onTakeAction;
   final DateTime? now;
+  final Stream<String?>? prioritizedReportStream;
+  final String? initialPrioritizedDocId;
+  final Future<void> Function(String? reportDocId)? onSetPrioritizedReport;
 
   const PoliceCaseDetailScreen({
     super.key,
@@ -31,6 +34,9 @@ class PoliceCaseDetailScreen extends StatefulWidget {
     this.onOpenMap,
     this.onTakeAction,
     this.now,
+    this.prioritizedReportStream,
+    this.initialPrioritizedDocId,
+    this.onSetPrioritizedReport,
   });
 
   @override
@@ -39,11 +45,14 @@ class PoliceCaseDetailScreen extends StatefulWidget {
 
 class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
   late Stream<List<PoliceActionReport>> _actionsStream;
+  Stream<String?>? _prioritizedStream;
+  bool _updatingPriority = false;
 
   @override
   void initState() {
     super.initState();
     _actionsStream = _createActionsStream();
+    _prioritizedStream = widget.prioritizedReportStream;
   }
 
   @override
@@ -52,6 +61,22 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
     if (widget.report.docId != oldWidget.report.docId ||
         widget.actionService != oldWidget.actionService) {
       _actionsStream = _createActionsStream();
+    }
+    if (widget.prioritizedReportStream != oldWidget.prioritizedReportStream) {
+      _prioritizedStream = widget.prioritizedReportStream;
+    }
+  }
+
+  Future<void> _togglePrioritized(bool currentlyPrioritized) async {
+    final handler = widget.onSetPrioritizedReport;
+    if (handler == null || _updatingPriority) return;
+    setState(() => _updatingPriority = true);
+    try {
+      await handler(currentlyPrioritized ? null : widget.report.docId);
+    } finally {
+      if (mounted) {
+        setState(() => _updatingPriority = false);
+      }
     }
   }
 
@@ -171,6 +196,10 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
       geoPoint: r.geoPoint,
       userId: r.userId,
       username: r.username,
+      imageURL: r.imageURL,
+      assignedOfficerUid: r.assignedOfficerUid,
+      assignedOfficerName: r.assignedOfficerName,
+      assignedOfficerBadge: r.assignedOfficerBadge,
       lastActionSummary: r.lastActionSummary,
       lastActionBy: r.lastActionBy,
       lastActionBadge: r.lastActionBadge,
@@ -203,15 +232,25 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
-          child: StreamBuilder<List<PoliceActionReport>>(
-            stream: _actionsStream,
-            builder: (context, snapshot) {
-              final actions = snapshot.data ?? const <PoliceActionReport>[];
-              final effectiveStatus = actions.isNotEmpty
-                  ? actions.first.status.firestoreValue
-                  : report.status;
+          child: StreamBuilder<String?>(
+            stream: _prioritizedStream,
+            initialData: widget.initialPrioritizedDocId,
+            builder: (context, prioritySnapshot) {
+              final rawPrioritizedId = prioritySnapshot.data;
+              return StreamBuilder<List<PoliceActionReport>>(
+                stream: _actionsStream,
+                builder: (context, snapshot) {
+                  final actions = snapshot.data ?? const <PoliceActionReport>[];
+                  final effectiveStatus = actions.isNotEmpty
+                      ? actions.first.status.firestoreValue
+                      : report.status;
+                  final allowPrioritize =
+                      widget.onSetPrioritizedReport != null &&
+                          canPrioritizeStatus(effectiveStatus);
+                  final isPrioritized = allowPrioritize &&
+                      rawPrioritizedId?.trim() == report.docId;
 
-              return ListView(
+                  return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   Card(
@@ -254,6 +293,41 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                                 status: effectiveStatus,
                                 type: report.type,
                               ),
+                              if (isPrioritized)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primary
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.push_pin,
+                                        size: 12,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'PRIORITIZED',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -362,6 +436,35 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                                     size: 18),
                                 label: const Text('Record Police Action'),
                               ),
+                              if (allowPrioritize)
+                                OutlinedButton.icon(
+                                  onPressed: _updatingPriority
+                                      ? null
+                                      : () => _togglePrioritized(isPrioritized),
+                                  style: isPrioritized
+                                      ? OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              theme.colorScheme.primary,
+                                          side: BorderSide(
+                                            color: theme.colorScheme.primary,
+                                          ),
+                                          backgroundColor: theme
+                                              .colorScheme.primary
+                                              .withValues(alpha: 0.08),
+                                        )
+                                      : null,
+                                  icon: Icon(
+                                    isPrioritized
+                                        ? Icons.push_pin
+                                        : Icons.push_pin_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    isPrioritized
+                                        ? 'Prioritized'
+                                        : 'Prioritize',
+                                  ),
+                                ),
                             ],
                           ),
                         ],
@@ -376,6 +479,8 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                   const SizedBox(height: 8),
                   _buildTimelineSection(context, snapshot, statusColors),
                 ],
+              );
+                },
               );
             },
           ),

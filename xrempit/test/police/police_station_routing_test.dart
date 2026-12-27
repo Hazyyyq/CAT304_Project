@@ -271,6 +271,49 @@ void main() {
       expect(picked!.docId, 'newest-pending');
     });
 
+    test(
+        'filterPoliceMapEntries returns only prioritized active case or all assigned active cases',
+        () {
+      final entries = <({String docId, Map<String, dynamic> data})>[
+        (
+          docId: 'case-1',
+          data: {
+            'ID': 'ILL0001',
+            'Status': 'Pending',
+            'GeoPoint': const GeoPoint(5.3510, 100.3010),
+          },
+        ),
+        (
+          docId: 'case-2',
+          data: {
+            'ID': 'ILL0002',
+            'Status': 'In Progress',
+            'GeoPoint': const GeoPoint(5.3542, 100.3008),
+          },
+        ),
+        (
+          docId: 'case-resolved',
+          data: {
+            'ID': 'ILL0003',
+            'Status': 'Resolved',
+            'GeoPoint': const GeoPoint(5.3550, 100.3020),
+          },
+        ),
+      ];
+
+      final allActive = filterPoliceMapEntries(entries);
+      expect(allActive.map((e) => e.docId).toList(), ['case-1', 'case-2']);
+
+      final onlyPrioritized =
+          filterPoliceMapEntries(entries, prioritizedDocId: 'case-2');
+      expect(onlyPrioritized.map((e) => e.docId).toList(), ['case-2']);
+
+      // Stale/resolved priority falls back to all active assigned cases
+      final fallback =
+          filterPoliceMapEntries(entries, prioritizedDocId: 'case-resolved');
+      expect(fallback.map((e) => e.docId).toList(), ['case-1', 'case-2']);
+    });
+
     testWidgets(
         'XRempitMapOverlayLayer, PoliceStationMarker, and WazeNavigationMarker paint circle & red route without workAcrossWorlds',
         (WidgetTester tester) async {
@@ -404,7 +447,7 @@ void main() {
       // Dismiss any proximity alert dialog if scheduled
       await tester.pump(const Duration(seconds: 4));
 
-      // 2. Police Officer View (isPoliceView: true)
+      // 2. Police Officer View without prioritized case: shows all assigned markers, no auto-route until tap
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
@@ -421,6 +464,34 @@ void main() {
       expect(
         find.byType(PoliceStationMapMarker),
         findsNWidgets(kPenangPoliceStations.length),
+      );
+      expect(find.textContaining('Suggested Police Route'), findsNothing);
+      final unprioritizedOverlay = tester.widget<XRempitMapOverlayLayer>(
+        find.byType(XRempitMapOverlayLayer),
+      );
+      expect(unprioritizedOverlay.routePoints, isEmpty);
+      expect(unprioritizedOverlay.secondaryRoutePoints, isEmpty);
+
+      await tester.pump(const Duration(seconds: 4));
+
+      // 3. Police Officer View WITH prioritized case: filters map & auto-draws dual red routes
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: HeatmapScreen(
+            isPoliceView: true,
+            routeService: routeService,
+            debugReportEntries: sampleCases,
+            debugPrioritizedReportId: 'case-39',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        find.textContaining('Prioritized: #ILL0039'),
+        findsOneWidget,
       );
       expect(
         find.textContaining('Suggested Police Route · #ILL0039'),

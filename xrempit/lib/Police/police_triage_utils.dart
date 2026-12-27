@@ -16,6 +16,25 @@ bool hasValidGeoPoint(GeoPoint? point) {
   return point != null && (point.latitude != 0 || point.longitude != 0);
 }
 
+bool canPrioritizeStatus(String status) {
+  final parsed = parseCaseStatus(status);
+  return parsed == CaseStatus.pending || parsed == CaseStatus.inProgress;
+}
+
+String? resolveEffectivePrioritizedDocId(
+  List<ReportDetails> assignedReports,
+  String? rawPrioritizedDocId,
+) {
+  final cleanId = rawPrioritizedDocId?.trim() ?? '';
+  if (cleanId.isEmpty) return null;
+  for (final report in assignedReports) {
+    if (report.docId == cleanId && canPrioritizeStatus(report.status)) {
+      return cleanId;
+    }
+  }
+  return null;
+}
+
 bool matchesPoliceFilter(String filter, ReportDetails report) {
   final normalizedFilter = filter.trim().toLowerCase();
   final parsedStatus = parseCaseStatus(report.status);
@@ -51,7 +70,10 @@ List<ReportDetails> filterAndSortPoliceReports(
   List<ReportDetails> reports, {
   String filter = 'All',
   String query = '',
+  String? prioritizedDocId,
 }) {
+  final effectivePriority =
+      resolveEffectivePrioritizedDocId(reports, prioritizedDocId);
   final filtered = reports
       .where(
         (report) =>
@@ -61,6 +83,11 @@ List<ReportDetails> filterAndSortPoliceReports(
       .toList();
 
   filtered.sort((a, b) {
+    if (effectivePriority != null) {
+      final aPrioritized = a.docId == effectivePriority;
+      final bPrioritized = b.docId == effectivePriority;
+      if (aPrioritized != bPrioritized) return aPrioritized ? -1 : 1;
+    }
     final rankCompare = policePriorityRank(a.status, a.type)
         .compareTo(policePriorityRank(b.status, b.type));
     if (rankCompare != 0) return rankCompare;

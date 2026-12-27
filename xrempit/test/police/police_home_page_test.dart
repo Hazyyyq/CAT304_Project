@@ -239,4 +239,102 @@ void main() {
     expect(commentsCenter.dx, greaterThan(detailsCenter.dx));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Prioritize toggle appears only on Pending/In Progress, switches single active priority, and clears cleanly',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final reports = [
+      ReportDetails(
+        docId: 'doc-pending',
+        reportId: 'ILL0101',
+        description: 'Pending case',
+        location: 'Gelugor',
+        status: 'Pending',
+        type: 'Illegal Racing',
+        timestamp: DateTime(2026, 12, 16, 1, 0),
+      ),
+      ReportDetails(
+        docId: 'doc-progress',
+        reportId: 'ILL0102',
+        description: 'In progress case',
+        location: 'USM',
+        status: 'In Progress',
+        type: 'Gathering',
+        timestamp: DateTime(2026, 12, 16, 2, 0),
+      ),
+      ReportDetails(
+        docId: 'doc-resolved',
+        reportId: 'ILL0103',
+        description: 'Done case',
+        location: 'Bayan Lepas',
+        status: 'Resolved',
+        type: 'Other',
+        timestamp: DateTime(2026, 12, 16, 3, 0),
+      ),
+      ReportDetails(
+        docId: 'doc-unresolved',
+        reportId: 'ILL0104',
+        description: 'Unresolved case',
+        location: 'Jelutong',
+        status: 'Unresolved',
+        type: 'Other',
+        timestamp: DateTime(2026, 12, 16, 4, 0),
+      ),
+    ];
+
+    final priorityController = StreamController<String?>.broadcast();
+    addTearDown(priorityController.close);
+    String? activePriority;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PoliceHomePage(
+          reportsStream: Stream.value(reports),
+          prioritizedReportStream: priorityController.stream,
+          onSetPrioritizedReport: (nextId) async {
+            activePriority = nextId;
+            priorityController.add(nextId);
+          },
+          actionService: PoliceActionService(store: EmptyActionStore()),
+          now: DateTime(2026, 12, 16, 5, 0),
+        ),
+      ),
+    );
+    priorityController.add(null);
+    await tester.pumpAndSettle();
+
+    // Only Pending and In Progress get the Prioritize button
+    expect(find.text('Prioritize'), findsNWidgets(2));
+    expect(find.text('PRIORITIZED'), findsNothing);
+
+    // Tap Prioritize on the second active card (In Progress -> doc-progress)
+    await tester.ensureVisible(find.text('Prioritize').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Prioritize').last);
+    await tester.pumpAndSettle();
+
+    expect(activePriority, 'doc-progress');
+    expect(find.text('PRIORITIZED'), findsOneWidget);
+    expect(find.text('Prioritized'), findsOneWidget);
+    expect(find.text('Prioritize'), findsOneWidget);
+    expect(
+      find.textContaining('Prioritized: ILL0102'),
+      findsOneWidget,
+    );
+
+    // Clear priority via top banner
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+
+    expect(activePriority, isNull);
+    expect(find.text('PRIORITIZED'), findsNothing);
+    expect(find.text('Prioritize'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
 }

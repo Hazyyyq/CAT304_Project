@@ -22,6 +22,7 @@ import '../Services/media_upload_service.dart';
 import '../Services/police_action_service.dart';
 import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
+import 'assign_officer_dialog.dart';
 
 class CaseDetailScreen extends StatefulWidget {
   final String reportDocId;
@@ -45,6 +46,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   late final Stream<QuerySnapshot> _auditStream;
   bool _isSavingAudit = false;
   bool _isAnalyzingPhoto = false;
+  bool _isAssigningOfficer = false;
 
   @override
   void initState() {
@@ -76,11 +78,22 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
     setState(() => _isAnalyzingPhoto = true);
     try {
       final result = await _aiService.analyzeImageBytes(picked.bytes);
+      String originalIfMissing = '';
+      if (report.imageURL.trim().isEmpty) {
+        final preparedOriginal =
+            await ReportMediaService.prepareBytesForFirestore(
+          picked.bytes,
+          maxBytes: ReportMediaService.inlineDualImageMaxBytes,
+        );
+        originalIfMissing =
+            AiDetectionService.encodeBytesAsDataUrl(preparedOriginal);
+      }
       await _aiService.saveReportAiAnalysis(
         docId: report.docId,
         reportId: report.reportId,
-        imageURL: result.annotatedImageDataUrl,
+        scannedImageURL: result.annotatedImageDataUrl,
         aiViolations: result.violations,
+        originalImageURLIfMissing: originalIfMissing,
       );
       if (!mounted) return;
       final tagText = result.violations.isEmpty
@@ -108,7 +121,9 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   }
 
   Future<void> _rescanExistingPhoto(AdminReportItem report) async {
-    final rawRef = report.imageURL.trim();
+    final rawRef = report.imageURL.trim().isNotEmpty
+        ? report.imageURL.trim()
+        : report.scannedImageURL.trim();
     if (rawRef.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isAnalyzingPhoto = true);
@@ -126,7 +141,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
       await _aiService.saveReportAiAnalysis(
         docId: report.docId,
         reportId: report.reportId,
-        imageURL: result.annotatedImageDataUrl,
+        scannedImageURL: result.annotatedImageDataUrl,
         aiViolations: result.violations,
       );
       if (!mounted) return;
@@ -172,6 +187,43 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
         messenger.showSnackBar(
           SnackBar(content: Text('Error opening map: $e')),
         );
+      }
+    }
+  }
+
+  Future<void> _handleAssignOfficer(AdminReportItem report) async {
+    final selected = await showAssignOfficerDialog(
+      context,
+      reportId: report.reportId,
+      currentOfficerUid: report.assignedOfficerUid,
+      currentOfficerLabel: report.assignedOfficer,
+    );
+    if (selected == null || !mounted) return;
+    if (selected.uid == report.assignedOfficerUid) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isAssigningOfficer = true);
+    try {
+      await assignReportToOfficer(
+        docId: report.docId,
+        currentStatus: report.status,
+        officer: selected,
+        previousOfficerLabel: report.assignedOfficer,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Assigned case to ${selected.displayLabel}.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to assign officer: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isAssigningOfficer = false);
       }
     }
   }
@@ -368,20 +420,50 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                                 ? 'Not specified'
                                 : currentReport.location,
                           ),
-                          if (currentReport.geoPoint != null) ...[
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: () => _openMap(currentReport.geoPoint!),
-                              icon: Icon(
-                                Icons.map_outlined,
-                                color: theme.colorScheme.secondary,
+                          _MetaRow(
+                            label: 'Assigned Officer',
+                            value: currentReport.assignedOfficer.isEmpty
+                                ? 'Unassigned'
+                                : currentReport.assignedOfficer,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _isAssigningOfficer
+                                    ? null
+                                    : () => _handleAssignOfficer(currentReport),
+                                icon: Icon(
+                                  currentReport.assignedOfficer.isEmpty
+                                      ? Icons.person_add_alt_1_outlined
+                                      : Icons.swap_horiz,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  _isAssigningOfficer
+                                      ? 'Assigning...'
+                                      : (currentReport.assignedOfficer.isEmpty
+                                          ? 'Assign Officer'
+                                          : 'Reassign Officer'),
+                                ),
                               ),
-                              label: Text(
-                                'Open Google Maps (${currentReport.geoPoint!.latitude.toStringAsFixed(5)}, ${currentReport.geoPoint!.longitude.toStringAsFixed(5)})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+                              if (currentReport.geoPoint != null)
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openMap(currentReport.geoPoint!),
+                                  icon: Icon(
+                                    Icons.map_outlined,
+                                    color: theme.colorScheme.secondary,
+                                  ),
+                                  label: Text(
+                                    'Open Google Maps (${currentReport.geoPoint!.latitude.toStringAsFixed(5)}, ${currentReport.geoPoint!.longitude.toStringAsFixed(5)})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -391,12 +473,53 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (currentReport.imageURL.isNotEmpty)
+                          if (currentReport.adminDisplayImageUrl.isNotEmpty) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (currentReport.hasScannedImage
+                                        ? statusColors.inProgress
+                                        : statusColors.mutedText)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    currentReport.hasScannedImage
+                                        ? Icons.document_scanner_outlined
+                                        : Icons.image_outlined,
+                                    size: 14,
+                                    color: currentReport.hasScannedImage
+                                        ? statusColors.inProgress
+                                        : statusColors.mutedText,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    currentReport.hasScannedImage
+                                        ? 'AI Scanned Photo'
+                                        : 'Original Photo (AI server offline / unscanned)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: currentReport.hasScannedImage
+                                          ? statusColors.inProgress
+                                          : statusColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             ReportImagePreview(
-                              url: currentReport.imageURL,
+                              url: currentReport.adminDisplayImageUrl,
                               height: 420,
-                            )
-                          else
+                            ),
+                          ] else
                             _EmptyNoteRow(
                               icon: Icons.image_not_supported_outlined,
                               text: 'No incident photo uploaded yet.',
@@ -466,7 +589,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                                 ),
                                 label: const Text('Upload & AI Scan'),
                               ),
-                              if (currentReport.imageURL.isNotEmpty)
+                              if (currentReport.adminDisplayImageUrl.isNotEmpty)
                                 OutlinedButton.icon(
                                   onPressed: _isAnalyzingPhoto
                                       ? null
@@ -899,8 +1022,11 @@ Future<void> showAuditStatusDialog(
   String selectedStatus = adminAuditStatuses.contains(report.status)
       ? report.status
       : 'Pending';
+  String assignedUid = report.assignedOfficerUid;
+  String assignedLabel = report.assignedOfficer;
   final noteCtrl = TextEditingController();
   bool saving = false;
+  bool assigning = false;
 
   await showDialog<void>(
     context: context,
@@ -908,6 +1034,7 @@ Future<void> showAuditStatusDialog(
       return StatefulBuilder(
         builder: (context, setDialogState) {
           final statusColors = XRempitStatusColors.of(context);
+          final busy = saving || assigning;
           return AlertDialog(
             title: Text('Audit Status (${report.reportId})'),
             content: SingleChildScrollView(
@@ -934,16 +1061,123 @@ Future<void> showAuditStatusDialog(
                         side: BorderSide(
                           color: isSelected ? color : statusColors.cardBorder,
                         ),
-                        onSelected: saving
+                        onSelected: busy
                             ? null
-                            : (_) => setDialogState(() => selectedStatus = status),
+                            : (_) =>
+                                setDialogState(() => selectedStatus = status),
                       );
                     }).toList(),
                   ),
                   const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColors.inputFill,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.local_police_outlined,
+                          size: 16,
+                          color: assignedLabel.isNotEmpty
+                              ? statusColors.inProgress
+                              : statusColors.mutedText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Assigned Officer',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: statusColors.mutedText,
+                                ),
+                              ),
+                              Text(
+                                assignedLabel.isEmpty
+                                    ? 'Unassigned'
+                                    : assignedLabel,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  final picked = await showAssignOfficerDialog(
+                                    context,
+                                    reportId: report.reportId,
+                                    currentOfficerUid: assignedUid,
+                                    currentOfficerLabel: assignedLabel,
+                                  );
+                                  if (picked == null || !dialogContext.mounted) {
+                                    return;
+                                  }
+                                  if (picked.uid == assignedUid) return;
+                                  final messenger =
+                                      ScaffoldMessenger.of(context);
+                                  setDialogState(() => assigning = true);
+                                  try {
+                                    await assignReportToOfficer(
+                                      docId: report.docId,
+                                      currentStatus: selectedStatus,
+                                      officer: picked,
+                                      previousOfficerLabel: assignedLabel,
+                                    );
+                                    if (!dialogContext.mounted) return;
+                                    setDialogState(() {
+                                      assignedUid = picked.uid;
+                                      assignedLabel = picked.displayLabel;
+                                      assigning = false;
+                                    });
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Assigned to ${picked.displayLabel}.',
+                                        ),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    if (dialogContext.mounted) {
+                                      setDialogState(() => assigning = false);
+                                    }
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Failed to assign officer: $e',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                          child: Text(
+                            assigning
+                                ? 'Saving...'
+                                : (assignedLabel.isEmpty
+                                    ? 'Assign Officer'
+                                    : 'Change'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
-                    enabled: !saving,
+                    enabled: !busy,
                     maxLines: 2,
                     decoration: const InputDecoration(
                       hintText: 'Audit note (Optional)',
@@ -954,11 +1188,11 @@ Future<void> showAuditStatusDialog(
             ),
             actions: [
               TextButton(
-                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                onPressed: busy ? null : () => Navigator.pop(dialogContext),
                 child: const Text('Cancel'),
               ),
               ElevatedButton(
-                onPressed: saving
+                onPressed: busy
                     ? null
                     : () async {
                         final messenger = ScaffoldMessenger.of(context);

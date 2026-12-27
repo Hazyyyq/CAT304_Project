@@ -93,10 +93,10 @@ class _AdminMapTabState extends State<AdminMapTab> {
                     StatusPill(status: report.status, type: report.type),
                   ],
                 ),
-                if (report.imageURL.isNotEmpty) ...[
+                if (report.adminDisplayImageUrl.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   ReportImagePreview(
-                    url: report.imageURL,
+                    url: report.adminDisplayImageUrl,
                     height: 150,
                   ),
                 ],

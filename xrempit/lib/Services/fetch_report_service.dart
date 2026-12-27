@@ -14,6 +14,9 @@ class ReportDetails {
   final String userId;
   final String username;
   final String imageURL;
+  final String assignedOfficerUid;
+  final String assignedOfficerName;
+  final String assignedOfficerBadge;
   final String lastActionSummary;
   final String lastActionBy;
   final String lastActionBadge;
@@ -31,11 +34,19 @@ class ReportDetails {
     this.userId = '',
     this.username = '',
     this.imageURL = '',
+    this.assignedOfficerUid = '',
+    this.assignedOfficerName = '',
+    this.assignedOfficerBadge = '',
     this.lastActionSummary = '',
     this.lastActionBy = '',
     this.lastActionBadge = '',
     this.lastActionAt,
   });
+
+  String get assignedOfficerLabel => formatAssignedOfficerLabel(
+        name: assignedOfficerName,
+        badge: assignedOfficerBadge,
+      );
 
   factory ReportDetails.fromMap(String docId, Map<String, dynamic> data) {
     final rawTime = data['Time'];
@@ -61,6 +72,10 @@ class ReportDetails {
       userId: data['UserID']?.toString() ?? '',
       username: data['Username']?.toString() ?? '',
       imageURL: extractReportImageUrl(data),
+      assignedOfficerUid: data['assignedOfficerUid']?.toString().trim() ?? '',
+      assignedOfficerName: data['assignedOfficerName']?.toString().trim() ?? '',
+      assignedOfficerBadge:
+          data['assignedOfficerBadge']?.toString().trim() ?? '',
       lastActionSummary: data['lastActionSummary']?.toString() ?? '',
       lastActionBy: data['lastActionBy']?.toString() ?? '',
       lastActionBadge: data['lastActionBadge']?.toString() ?? '',
@@ -87,7 +102,11 @@ class AdminReportItem {
   final String userId;
   final String username;
   final String imageURL;
+  final String scannedImageURL;
   final List<String> aiViolations;
+  final String assignedOfficerUid;
+  final String assignedOfficerName;
+  final String assignedOfficerBadge;
   final String assignedOfficer;
   final String officerNote;
   final String evidenceURL;
@@ -107,7 +126,11 @@ class AdminReportItem {
     this.userId = '',
     this.username = '',
     this.imageURL = '',
+    this.scannedImageURL = '',
     this.aiViolations = const [],
+    this.assignedOfficerUid = '',
+    this.assignedOfficerName = '',
+    this.assignedOfficerBadge = '',
     this.assignedOfficer = '',
     this.officerNote = '',
     this.evidenceURL = '',
@@ -116,6 +139,11 @@ class AdminReportItem {
   });
 
   bool get isSolved => isSolvedStatus(status);
+
+  bool get hasScannedImage => scannedImageURL.trim().isNotEmpty;
+
+  String get adminDisplayImageUrl =>
+      hasScannedImage ? scannedImageURL : imageURL;
 
   bool isOlderThan24h({DateTime? now}) {
     if (!hasServerTime) return false;
@@ -153,17 +181,21 @@ class AdminReportItem {
         : const [];
 
     final imageURL = extractReportImageUrl(data);
+    final scannedImageURL = extractReportScannedImageUrl(data);
     final rawEvidence = data['evidenceURL'] ?? data['EvidenceURL'];
 
+    final assignedUid = data['assignedOfficerUid']?.toString().trim() ?? '';
+    final assignedName = data['assignedOfficerName']?.toString().trim() ?? '';
+    final assignedBadge = data['assignedOfficerBadge']?.toString().trim() ?? '';
     final explicitOfficer = data['assignedOfficer']?.toString().trim() ?? '';
-    final lastBy = data['lastActionBy']?.toString().trim() ?? '';
-    final lastBadge = data['lastActionBadge']?.toString().trim() ?? '';
-    final resolvedOfficer = explicitOfficer.isNotEmpty
-        ? explicitOfficer
-        : (lastBy.isNotEmpty && lastBadge.isNotEmpty
-            ? '$lastBy ($lastBadge)'
-            : lastBy);
+    final formattedOfficer = formatAssignedOfficerLabel(
+      name: assignedName,
+      badge: assignedBadge,
+    );
+    final resolvedOfficer =
+        formattedOfficer.isNotEmpty ? formattedOfficer : explicitOfficer;
 
+    final lastBy = data['lastActionBy']?.toString().trim() ?? '';
     final explicitNote = data['officerNote']?.toString().trim() ?? '';
     final lastSummary = data['lastActionSummary']?.toString().trim() ?? '';
     final resolvedNote = explicitNote.isNotEmpty ? explicitNote : lastSummary;
@@ -189,7 +221,11 @@ class AdminReportItem {
       userId: data['UserID']?.toString() ?? '',
       username: data['Username']?.toString() ?? 'Unknown',
       imageURL: imageURL,
+      scannedImageURL: scannedImageURL,
       aiViolations: violations,
+      assignedOfficerUid: assignedUid,
+      assignedOfficerName: assignedName,
+      assignedOfficerBadge: assignedBadge,
       assignedOfficer: resolvedOfficer,
       officerNote: resolvedNote,
       evidenceURL: rawEvidence?.toString().trim() ?? '',
@@ -235,6 +271,24 @@ String extractReportImageUrl(Map<String, dynamic> data) {
   final lower = data['imageURL']?.toString().trim() ?? '';
   if (lower.isNotEmpty) return lower;
   return data['ImageURL']?.toString().trim() ?? '';
+}
+
+String extractReportScannedImageUrl(Map<String, dynamic> data) {
+  final scanned = data['scannedImageURL']?.toString().trim() ?? '';
+  if (scanned.isNotEmpty) return scanned;
+  return data['aiImageURL']?.toString().trim() ?? '';
+}
+
+String formatAssignedOfficerLabel({
+  required String name,
+  required String badge,
+}) {
+  final cleanName = name.trim();
+  final cleanBadge = badge.trim();
+  if (cleanName.isNotEmpty && cleanBadge.isNotEmpty) {
+    return '$cleanName ($cleanBadge)';
+  }
+  return cleanName.isNotEmpty ? cleanName : cleanBadge;
 }
 
 bool isReportOlderThan24Hours(DateTime reportTime, {DateTime? now}) {
@@ -301,7 +355,10 @@ bool matchesArchiveSearch(AdminReportItem item, String query) {
       item.username.toLowerCase().contains(q) ||
       item.location.toLowerCase().contains(q) ||
       item.description.toLowerCase().contains(q) ||
-      item.type.toLowerCase().contains(q);
+      item.type.toLowerCase().contains(q) ||
+      item.assignedOfficer.toLowerCase().contains(q) ||
+      item.assignedOfficerName.toLowerCase().contains(q) ||
+      item.assignedOfficerBadge.toLowerCase().contains(q);
 }
 
 bool matchesCategoryFilter(String category, String type) {

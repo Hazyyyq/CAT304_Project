@@ -801,19 +801,34 @@ class AiDetectionService {
 
   Future<void> saveReportAiAnalysis({
     required String docId,
-    required String imageURL,
+    required String scannedImageURL,
     required List<String> aiViolations,
     String reportId = '',
+    String originalImageURLIfMissing = '',
   }) async {
+    final mediaService = ReportMediaService();
     final updateData = <String, dynamic>{
       'aiViolations': aiViolations,
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    final trimmedImage = imageURL.trim();
-    if (trimmedImage.isNotEmpty) {
-      updateData['imageURL'] = await ReportMediaService().storeImageDataUrl(
-        trimmedImage,
+    final trimmedScanned = scannedImageURL.trim();
+    if (trimmedScanned.isNotEmpty) {
+      final compactedScanned =
+          await ReportMediaService.compactDataUrlForFirestore(trimmedScanned);
+      updateData['scannedImageURL'] = await mediaService.storeImageDataUrl(
+        compactedScanned,
         reportId: reportId,
+        maxInlineLength: ReportMediaService.inlineDualImageMaxDataUrlLength,
+      );
+    }
+    final trimmedOriginal = originalImageURLIfMissing.trim();
+    if (trimmedOriginal.isNotEmpty) {
+      final compactedOriginal =
+          await ReportMediaService.compactDataUrlForFirestore(trimmedOriginal);
+      updateData['imageURL'] = await mediaService.storeImageDataUrl(
+        compactedOriginal,
+        reportId: reportId,
+        maxInlineLength: ReportMediaService.inlineDualImageMaxDataUrlLength,
       );
     }
     await firestoreDb.collection('reports').doc(docId).update(updateData);
