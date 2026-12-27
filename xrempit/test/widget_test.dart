@@ -1919,6 +1919,61 @@ void main() {
     expect(resolvedFlag, isTrue);
   });
 
+  testWidgets(
+      'devModeEnabled toggles DevUserSwitcherOverlay and Simulate GPS on and off dynamically',
+      (WidgetTester tester) async {
+    devModeEnabled.value = false;
+    addTearDown(() => devModeEnabled.value = false);
+
+    final navKey = GlobalKey<NavigatorState>();
+    bool? simFlag;
+    bool? availableFlag;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ValueListenableBuilder<bool>(
+          valueListenable: devModeEnabled,
+          builder: (context, isOn, _) {
+            return DevUserSwitcherOverlay(
+              enabled: isOn,
+              simulateGpsEnabled: isOn,
+              devModeAvailable: true,
+              navigatorKey: navKey,
+              initialPresets: defaultDevUserPresets,
+              currentEmailOverride: 'admin@gmail.com',
+              child: Builder(
+                builder: (innerContext) {
+                  availableFlag =
+                      DevUserSwitcherOverlay.isDevModeAvailable(innerContext);
+                  simFlag =
+                      DevUserSwitcherOverlay.isSimulateGpsEnabled(innerContext);
+                  return const Scaffold(body: Text('BODY'));
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(availableFlag, isTrue);
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+
+    devModeEnabled.value = true;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isTrue);
+    expect(find.text('DEV'), findsOneWidget);
+
+    devModeEnabled.value = false;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+  });
+
   test('AiDetectionService detects image MIME type and ReportMediaService uploads to Storage',
       () async {
     final pngBytes = base64Decode(

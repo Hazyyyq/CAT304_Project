@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/dev_user_switcher.dart';
 import '../Components/profile_block.dart';
 import '../Models/user_role.dart';
 import '../Services/fetch_profile_service.dart';
@@ -190,6 +191,55 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                               );
                             },
                           ),
+                          if (isAdmin &&
+                              DevUserSwitcherOverlay.isDevModeAvailable(
+                                context,
+                              )) ...[
+                            const SizedBox(height: 10),
+                            ValueListenableBuilder<bool>(
+                              valueListenable: devModeEnabled,
+                              builder: (context, isDebugOn, _) {
+                                return Container(
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.surface,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isDebugOn
+                                          ? statusColors.radarAccent
+                                          : statusColors.cardBorder,
+                                    ),
+                                  ),
+                                  child: SwitchListTile(
+                                    secondary: Icon(
+                                      Icons.bug_report_outlined,
+                                      color: isDebugOn
+                                          ? statusColors.radarAccent
+                                          : statusColors.mutedText,
+                                    ),
+                                    title: const Text(
+                                      'Debug Mode',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      isDebugOn
+                                          ? 'User switcher & GPS simulation active'
+                                          : 'Enable user switcher & GPS simulation',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: statusColors.mutedText,
+                                      ),
+                                    ),
+                                    value: isDebugOn,
+                                    onChanged: (value) {
+                                      devModeEnabled.value = value;
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 24),
                           SizedBox(
                             width: double.infinity,

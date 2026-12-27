@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -420,9 +419,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   int _civilianRouteReqId = 0;
 
   bool get _canSimulateGps =>
-      kDebugMode &&
-      (widget.enableSimulateGps ??
-          DevUserSwitcherOverlay.isSimulateGpsEnabled(context));
+      widget.enableSimulateGps ??
+      DevUserSwitcherOverlay.isSimulateGpsEnabled(context);
 
   void _configureStreams() {
     _prioritySubscription?.cancel();

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -10,6 +9,8 @@ import '../Routes/app_routes.dart';
 import '../Theme/app_theme.dart';
 
 const String kDevUsersAssetPath = 'assets/dev/dev_users.local.json';
+
+final ValueNotifier<bool> devModeEnabled = ValueNotifier<bool>(false);
 
 class DevUserPreset {
   final String id;
@@ -91,6 +92,7 @@ List<DevUserPreset> parseDevUserPresets(String rawJson) {
 class DevUserSwitcherOverlay extends StatefulWidget {
   final bool enabled;
   final bool simulateGpsEnabled;
+  final bool devModeAvailable;
   final GlobalKey<NavigatorState> navigatorKey;
   final GlobalKey<ScaffoldMessengerState>? messengerKey;
   final Widget child;
@@ -103,6 +105,7 @@ class DevUserSwitcherOverlay extends StatefulWidget {
     super.key,
     required this.enabled,
     this.simulateGpsEnabled = false,
+    this.devModeAvailable = false,
     required this.navigatorKey,
     this.messengerKey,
     required this.child,
@@ -112,8 +115,13 @@ class DevUserSwitcherOverlay extends StatefulWidget {
     this.onSignOut,
   });
 
+  static bool isDevModeAvailable(BuildContext context) {
+    final overlay =
+        context.findAncestorWidgetOfExactType<DevUserSwitcherOverlay>();
+    return overlay?.devModeAvailable ?? false;
+  }
+
   static bool isSimulateGpsEnabled(BuildContext context) {
-    if (!kDebugMode) return false;
     final overlay =
         context.findAncestorWidgetOfExactType<DevUserSwitcherOverlay>();
     return overlay?.simulateGpsEnabled ?? false;
@@ -125,6 +133,7 @@ class DevUserSwitcherOverlay extends StatefulWidget {
 
 class _DevUserSwitcherOverlayState extends State<DevUserSwitcherOverlay> {
   List<DevUserPreset> _presets = defaultDevUserPresets;
+  bool _presetsLoaded = false;
   bool _isExpanded = false;
   bool _isSwitching = false;
   String? _currentEmail;
@@ -136,12 +145,30 @@ class _DevUserSwitcherOverlayState extends State<DevUserSwitcherOverlay> {
     _currentEmail = widget.currentEmailOverride;
     if (widget.initialPresets != null) {
       _presets = widget.initialPresets!;
-    } else if (widget.enabled && kDebugMode) {
+      _presetsLoaded = true;
+    } else if (widget.enabled) {
       _loadLocalPresets();
     }
 
-    if (widget.enabled && kDebugMode && widget.currentEmailOverride == null) {
+    if (widget.enabled && widget.currentEmailOverride == null) {
       _bindAuthListener();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant DevUserSwitcherOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && !oldWidget.enabled) {
+      if (!_presetsLoaded && widget.initialPresets == null) {
+        _loadLocalPresets();
+      }
+      if (_authSub == null && widget.currentEmailOverride == null) {
+        _bindAuthListener();
+      }
+    } else if (!widget.enabled && oldWidget.enabled) {
+      _isExpanded = false;
+      _authSub?.cancel();
+      _authSub = null;
     }
   }
 
@@ -165,6 +192,7 @@ class _DevUserSwitcherOverlayState extends State<DevUserSwitcherOverlay> {
   }
 
   Future<void> _loadLocalPresets() async {
+    _presetsLoaded = true;
     try {
       final raw = await rootBundle.loadString(kDevUsersAssetPath);
       final parsed = parseDevUserPresets(raw);
@@ -275,7 +303,7 @@ class _DevUserSwitcherOverlayState extends State<DevUserSwitcherOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || !kDebugMode) {
+    if (!widget.enabled) {
       return widget.child;
     }
 

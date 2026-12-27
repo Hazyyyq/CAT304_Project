@@ -59,13 +59,20 @@ class XRempitApp extends StatelessWidget {
           themeMode: mode,
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
-          builder: (kEnableDevUserSwitcher || kEnableDevSimulateGps)
-              ? (context, child) => DevUserSwitcherOverlay(
-                    enabled: kEnableDevUserSwitcher,
-                    simulateGpsEnabled: kEnableDevSimulateGps,
-                    navigatorKey: xrempitNavigatorKey,
-                    messengerKey: xrempitMessengerKey,
-                    child: child ?? const SizedBox.shrink(),
+          builder: kEnableDevMode
+              ? (context, child) => ValueListenableBuilder<bool>(
+                    valueListenable: devModeEnabled,
+                    builder: (context, isDebugActive, _) {
+                      return DevUserSwitcherOverlay(
+                        enabled: kEnableDevUserSwitcher && isDebugActive,
+                        simulateGpsEnabled:
+                            kEnableDevSimulateGps && isDebugActive,
+                        devModeAvailable: kEnableDevMode,
+                        navigatorKey: xrempitNavigatorKey,
+                        messengerKey: xrempitMessengerKey,
+                        child: child ?? const SizedBox.shrink(),
+                      );
+                    },
                   )
               : null,
         );
