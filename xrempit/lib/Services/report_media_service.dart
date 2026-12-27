@@ -1,29 +1,27 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
-import 'evidence_upload_service.dart';
-import 'firestore_service.dart';
+// Legacy Firestore fallback imports (commented out after moving to Firebase Storage):
+// import 'dart:ui' as ui;
+// import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'evidence_upload_service.dart';
+// import 'firestore_service.dart';
+
+typedef StorageBytesUploader = Future<String> Function(
+  Uint8List bytes, {
+  required String path,
+  required String contentType,
+});
 
 class ReportMediaService {
-  static const String refPrefix = 'report_media:';
-  static const int inlineMaxDataUrlLength = 750000;
-  static const int inlineDualImageMaxBytes = 240000;
-  static const int inlineDualImageMaxDataUrlLength = 380000;
   static const int _maxCacheEntries = 40;
   static final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
 
-  static bool isMediaRef(String raw) =>
-      raw.trim().startsWith(refPrefix);
+  final StorageBytesUploader? uploader;
 
-  static String? extractMediaDocId(String raw) {
-    final trimmed = raw.trim();
-    if (!trimmed.startsWith(refPrefix)) return null;
-    final id = trimmed.substring(refPrefix.length).trim();
-    return id.isEmpty ? null : id;
-  }
+  ReportMediaService({this.uploader});
 
   static Uint8List? decodeDataImage(String raw) {
     final trimmed = raw.trim();
@@ -40,6 +38,65 @@ class ReportMediaService {
     }
   }
 
+  static String? extractMimeTypeFromDataUrl(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('data:image/')) return null;
+    final semiIdx = trimmed.indexOf(';');
+    if (semiIdx == -1) return null;
+    final mime = trimmed.substring('data:'.length, semiIdx).trim().toLowerCase();
+    return mime.startsWith('image/') ? mime : null;
+  }
+
+  static String detectImageMimeType(Uint8List bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
+  }
+
+  static String extensionForMimeType(String mimeType) {
+    switch (mimeType.trim().toLowerCase()) {
+      case 'image/png':
+        return 'png';
+      case 'image/webp':
+        return 'webp';
+      default:
+        return 'jpg';
+    }
+  }
+
+  static String buildStoragePath({
+    required String reportId,
+    required String kind,
+    required String mimeType,
+    int? timestampMs,
+  }) {
+    final safeReportId = reportId
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final folder = safeReportId.isEmpty ? 'unassigned' : safeReportId;
+    final safeKind = kind.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final prefix = safeKind.isEmpty ? 'image' : safeKind;
+    final ts = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    final ext = extensionForMimeType(mimeType);
+    return 'reports/$folder/${prefix}_$ts.$ext';
+  }
+
   static void _cacheBytes(String key, Uint8List bytes) {
     if (_memoryCache.length >= _maxCacheEntries) {
       _memoryCache.remove(_memoryCache.keys.first);
@@ -52,123 +109,116 @@ class ReportMediaService {
 
   static void clearCache() => _memoryCache.clear();
 
-  static Future<Uint8List> prepareBytesForFirestore(
+  Future<String> uploadImageBytes(
     Uint8List bytes, {
-    int maxBytes = 500000,
+    required String reportId,
+    String kind = 'original',
+    String? mimeType,
   }) async {
-    if (bytes.length <= maxBytes) return bytes;
-
-    Uint8List best = bytes;
-    const widths = [960, 720, 560, 420, 320, 240];
-    for (final targetWidth in widths) {
-      try {
-        final codec = await ui.instantiateImageCodec(
-          bytes,
-          targetWidth: targetWidth,
-        );
-        final frame = await codec.getNextFrame();
-        final data = await frame.image.toByteData(
-          format: ui.ImageByteFormat.png,
-        );
-        frame.image.dispose();
-        codec.dispose();
-        if (data == null) continue;
-        final encoded = data.buffer.asUint8List();
-        if (encoded.isNotEmpty && encoded.length < best.length) {
-          best = encoded;
-        }
-        if (best.length <= maxBytes) {
-          return best;
-        }
-      } catch (_) {
-        break;
-      }
-    }
-    return best;
-  }
-
-  static Future<String> compactDataUrlForFirestore(
-    String dataUrl, {
-    int maxBytes = inlineDualImageMaxBytes,
-  }) async {
-    final trimmed = dataUrl.trim();
-    if (!trimmed.startsWith('data:image/')) return trimmed;
-    final decoded = decodeDataImage(trimmed);
-    if (decoded == null || decoded.length <= maxBytes) return trimmed;
-    final prepared = await prepareBytesForFirestore(
-      decoded,
-      maxBytes: maxBytes,
+    if (bytes.isEmpty) return '';
+    final resolvedMime =
+        (mimeType != null && mimeType.trim().startsWith('image/'))
+            ? mimeType.trim().toLowerCase()
+            : detectImageMimeType(bytes);
+    final path = buildStoragePath(
+      reportId: reportId,
+      kind: kind,
+      mimeType: resolvedMime,
     );
-    if (prepared.length >= decoded.length) return trimmed;
-    return 'data:image/png;base64,${base64Encode(prepared)}';
+
+    final String downloadUrl;
+    if (uploader != null) {
+      downloadUrl = await uploader!(
+        bytes,
+        path: path,
+        contentType: resolvedMime,
+      );
+    } else {
+      final ref = FirebaseStorage.instance.ref(path);
+      await ref
+          .putData(bytes, SettableMetadata(contentType: resolvedMime))
+          .timeout(const Duration(seconds: 30));
+      downloadUrl = await ref.getDownloadURL().timeout(
+            const Duration(seconds: 15),
+          );
+    }
+    _cacheBytes(downloadUrl, bytes);
+    return downloadUrl;
   }
 
-  /// Stores compact images inline as `data:image/...` and offloads oversized payloads to `report_media/`.
   Future<String> storeImageDataUrl(
     String dataUrl, {
     String reportId = '',
-    bool fallbackToInlineOnDenied = true,
-    int? maxInlineLength,
+    String kind = 'original',
   }) async {
     final trimmed = dataUrl.trim();
-    if (trimmed.isEmpty || !trimmed.startsWith('data:image/')) {
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
 
-    final inlineLimit = maxInlineLength ?? inlineMaxDataUrlLength;
-    if (trimmed.length <= inlineLimit) {
-      return trimmed;
-    }
-
-    try {
-      final doc = firestoreDb.collection('report_media').doc();
-      await doc.set({
-        'reportId': reportId.trim(),
-        'dataUrl': trimmed,
-        'createdAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 10));
-      final ref = '$refPrefix${doc.id}';
-      final decoded = decodeDataImage(trimmed);
-      if (decoded != null) {
-        _cacheBytes(ref, decoded);
-      }
-      return ref;
-    } catch (e) {
-      if (fallbackToInlineOnDenied &&
-          e.toString().contains('permission-denied')) {
-        return trimmed;
-      }
-      rethrow;
-    }
+    final bytes = decodeDataImage(trimmed);
+    if (bytes == null || bytes.isEmpty) return '';
+    final mime = extractMimeTypeFromDataUrl(trimmed);
+    return uploadImageBytes(
+      bytes,
+      reportId: reportId,
+      kind: kind,
+      mimeType: mime,
+    );
   }
 
-  /// Resolves `report_media:<id>` or `evidence:<id>` into raw bytes with LRU caching.
-  Future<Uint8List?> loadMediaBytes(String rawRef) async {
-    final trimmed = rawRef.trim();
+  Future<Uint8List?> loadStorageUrlBytes(
+    String rawUrl, {
+    int maxSizeBytes = 15 * 1024 * 1024,
+  }) async {
+    final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return null;
-
     final cached = _memoryCache[trimmed];
     if (cached != null) return cached;
 
-    if (trimmed.startsWith(FirestoreEvidenceStore.refPrefix)) {
-      final bytes = await EvidenceUploadService().loadBytes(trimmed);
+    try {
+      final bytes = await FirebaseStorage.instance
+          .refFromURL(trimmed)
+          .getData(maxSizeBytes)
+          .timeout(const Duration(seconds: 20));
       if (bytes != null && bytes.isNotEmpty) {
         _cacheBytes(trimmed, bytes);
       }
       return bytes;
+    } catch (_) {
+      return null;
     }
+  }
 
+  /* Legacy Firestore report_media fallback (uncomment to revert if needed):
+  static const String refPrefix = 'report_media:';
+  static const int inlineMaxDataUrlLength = 750000;
+  static const int inlineDualImageMaxBytes = 240000;
+  static const int inlineDualImageMaxDataUrlLength = 380000;
+
+  static bool isMediaRef(String raw) => raw.trim().startsWith(refPrefix);
+
+  static String? extractMediaDocId(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith(refPrefix)) return null;
+    final id = trimmed.substring(refPrefix.length).trim();
+    return id.isEmpty ? null : id;
+  }
+
+  Future<Uint8List?> loadMediaBytes(String rawRef) async {
+    final trimmed = rawRef.trim();
+    if (trimmed.isEmpty) return null;
+    final cached = _memoryCache[trimmed];
+    if (cached != null) return cached;
     final mediaId = extractMediaDocId(trimmed);
     if (mediaId == null) return null;
-
     final snap = await firestoreDb.collection('report_media').doc(mediaId).get();
     if (!snap.exists) return null;
-
     final dataUrl = snap.data()?['dataUrl']?.toString() ?? '';
     final bytes = decodeDataImage(dataUrl);
-    if (bytes != null && bytes.isNotEmpty) {
-      _cacheBytes(trimmed, bytes);
-    }
+    if (bytes != null && bytes.isNotEmpty) _cacheBytes(trimmed, bytes);
     return bytes;
   }
+  */
 }

@@ -78,16 +78,9 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
     setState(() => _isAnalyzingPhoto = true);
     try {
       final result = await _aiService.analyzeImageBytes(picked.bytes);
-      String originalIfMissing = '';
-      if (report.imageURL.trim().isEmpty) {
-        final preparedOriginal =
-            await ReportMediaService.prepareBytesForFirestore(
-          picked.bytes,
-          maxBytes: ReportMediaService.inlineDualImageMaxBytes,
-        );
-        originalIfMissing =
-            AiDetectionService.encodeBytesAsDataUrl(preparedOriginal);
-      }
+      final originalIfMissing = report.imageURL.trim().isEmpty
+          ? AiDetectionService.encodeBytesAsDataUrl(picked.bytes)
+          : '';
       await _aiService.saveReportAiAnalysis(
         docId: report.docId,
         reportId: report.reportId,
@@ -129,12 +122,14 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
     setState(() => _isAnalyzingPhoto = true);
     try {
       final AiAnalysisResult result;
-      if (ReportImagePreview.isOffloadedMediaRef(rawRef)) {
-        final bytes = await ReportMediaService().loadMediaBytes(rawRef);
-        if (bytes == null || bytes.isEmpty) {
-          throw Exception('Stored incident photo could not be loaded.');
+      if (ReportImagePreview.isValidHttpUrl(rawRef)) {
+        final storageBytes =
+            await ReportMediaService().loadStorageUrlBytes(rawRef);
+        if (storageBytes != null && storageBytes.isNotEmpty) {
+          result = await _aiService.analyzeImageBytes(storageBytes);
+        } else {
+          result = await _aiService.analyzeImageUrl(rawRef);
         }
-        result = await _aiService.analyzeImageBytes(bytes);
       } else {
         result = await _aiService.analyzeImageUrl(rawRef);
       }
@@ -1380,6 +1375,9 @@ class _AdminPoliceEvidenceGalleryState
   }
 
   Future<List<Uint8List?>> _loadAll() {
+    if (widget.evidenceRefs.any(ReportImagePreview.isValidHttpUrl)) {
+      return Future.value(const <Uint8List?>[]);
+    }
     return Future.wait<Uint8List?>(
       widget.evidenceRefs.map(
         (ref) => _evidenceService.loadBytes(ref).catchError((_) => null),
@@ -1389,6 +1387,28 @@ class _AdminPoliceEvidenceGalleryState
 
   @override
   Widget build(BuildContext context) {
+    final httpUrls = widget.evidenceRefs
+        .where(ReportImagePreview.isValidHttpUrl)
+        .toList();
+    if (httpUrls.isNotEmpty) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: httpUrls.map((url) {
+          return SizedBox(
+            width: 140,
+            height: 110,
+            child: ReportImagePreview(
+              url: url,
+              height: 110,
+              borderRadius: 8,
+              fit: BoxFit.cover,
+            ),
+          );
+        }).toList(),
+      );
+    }
+
     final statusColors = XRempitStatusColors.of(context);
     return FutureBuilder<List<Uint8List?>>(
       future: _imagesFuture,

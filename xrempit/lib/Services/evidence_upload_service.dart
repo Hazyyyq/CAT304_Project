@@ -1,9 +1,11 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
-import 'firestore_service.dart';
+// Legacy Firestore evidence imports (commented out after moving to Firebase Storage):
+// import 'dart:convert';
+// import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'firestore_service.dart';
 
 class EvidenceItem {
   final String name;
@@ -26,7 +28,56 @@ abstract class EvidenceStorageStore {
   Future<Uint8List?> loadEvidenceBytes(String evidenceRef);
 }
 
-// shortcut: stores <=700 KB JPEG payloads in Firestore police_evidence until Firebase Storage is enabled.
+class FirebaseStorageEvidenceStore implements EvidenceStorageStore {
+  static String buildStoragePath({
+    required String reportDocId,
+    required String fileName,
+    int? timestampMs,
+  }) {
+    final safeDocId =
+        reportDocId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final cleanedName = fileName
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final safeName = cleanedName.isEmpty ? 'evidence.jpg' : cleanedName;
+    final ts = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    return 'police_evidence/$safeDocId/${ts}_$safeName';
+  }
+
+  @override
+  Future<String> saveEvidence({
+    required String reportDocId,
+    required EvidenceItem item,
+  }) async {
+    final path = buildStoragePath(
+      reportDocId: reportDocId,
+      fileName: item.name,
+    );
+    final ref = FirebaseStorage.instance.ref(path);
+    await ref
+        .putData(item.bytes, SettableMetadata(contentType: item.mimeType))
+        .timeout(const Duration(seconds: 30));
+    return ref.getDownloadURL().timeout(const Duration(seconds: 15));
+  }
+
+  @override
+  Future<Uint8List?> loadEvidenceBytes(String evidenceRef) async {
+    final trimmed = evidenceRef.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return null;
+    }
+    try {
+      return await FirebaseStorage.instance
+          .refFromURL(trimmed)
+          .getData(EvidenceUploadService.maxImageBytes)
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/* Legacy Firestore police_evidence store (uncomment to revert if needed):
 class FirestoreEvidenceStore implements EvidenceStorageStore {
   static const String refPrefix = 'evidence:';
 
@@ -52,7 +103,6 @@ class FirestoreEvidenceStore implements EvidenceStorageStore {
     if (!trimmed.startsWith(refPrefix)) return null;
     final docId = trimmed.substring(refPrefix.length);
     if (docId.isEmpty) return null;
-
     final snapshot =
         await firestoreDb.collection('police_evidence').doc(docId).get();
     if (!snapshot.exists) return null;
@@ -65,19 +115,20 @@ class FirestoreEvidenceStore implements EvidenceStorageStore {
     }
   }
 }
+*/
 
 class EvidenceUploadService {
-  static const int maxImageBytes = 700 * 1024;
+  static const int maxImageBytes = 5 * 1024 * 1024;
 
   final EvidenceStorageStore _store;
 
   EvidenceUploadService({EvidenceStorageStore? store})
-      : _store = store ?? FirestoreEvidenceStore();
+      : _store = store ?? FirebaseStorageEvidenceStore();
 
   String? validateItem(EvidenceItem item) {
     if (item.bytes.isEmpty) return 'Evidence image is empty.';
     if (item.bytes.length > maxImageBytes) {
-      return 'Evidence image "${item.name}" is too large (max 700 KB).';
+      return 'Evidence image "${item.name}" is too large (max 5 MB).';
     }
     return null;
   }
