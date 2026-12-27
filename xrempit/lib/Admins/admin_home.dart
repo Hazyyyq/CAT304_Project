@@ -2,16 +2,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
 import '../Pages/user_profiles_screen.dart';
+import '../Police/police_triage_utils.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
+import 'admin_analytics_tab.dart';
 import 'admin_archive_tab.dart';
 import 'admin_case_detail.dart';
 import 'admin_map_tab.dart';
@@ -32,18 +33,15 @@ class AdminHomePage extends StatefulWidget {
 
 class _AdminHomePageState extends State<AdminHomePage> {
   static const List<String> _queueFilters = [
-    'All Active',
-    'All Active (<24h)',
+    'Current Active',
     'Pending',
     'In Progress',
-    'Unresolved',
-    '>24h',
   ];
 
   late final Stream<List<AdminReportItem>> _reportsStream;
   final TextEditingController _queueSearchCtrl = TextEditingController();
   String _queueQuery = '';
-  String _selectedQueueFilter = 'All Active';
+  String _selectedQueueFilter = 'Current Active';
 
   @override
   void initState() {
@@ -52,7 +50,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
         firestoreDb
             .collection('reports')
             .orderBy('Time', descending: true)
-            .limit(200)
+            .limit(80)
             .snapshots()
             .map(
               (snapshot) =>
@@ -67,14 +65,10 @@ class _AdminHomePageState extends State<AdminHomePage> {
   }
 
   Future<void> openMap(GeoPoint point) async {
-    final url =
-        'https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}';
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else if (mounted) {
+      final launched = await openGoogleMapsForPoint(point);
+      if (!launched && mounted) {
         messenger.showSnackBar(
           const SnackBar(content: Text('Could not open map.')),
         );
@@ -104,74 +98,23 @@ class _AdminHomePageState extends State<AdminHomePage> {
     );
   }
 
-  void showComments(String reportId) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StreamBuilder<DocumentSnapshot>(
-          stream: firestoreDb
-              .collection('comments_reports')
-              .doc(reportId)
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (!snapshot.hasData || !snapshot.data!.exists) {
-              return AlertDialog(
-                title: Text('Comments ($reportId)'),
-                content: const Text('No comments yet.'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
-                  ),
-                ],
-              );
-            }
-
-            final commentData = snapshot.data!.data() as Map<String, dynamic>?;
-            final rawComments = commentData?['Comments'] as List<dynamic>? ?? [];
-            final comments = rawComments
-                .map((item) {
-                  if (item is Map) {
-                    return item['text']?.toString() ?? '';
-                  }
-                  return item?.toString() ?? '';
-                })
-                .where((text) => text.isNotEmpty)
-                .toList();
-
-            return AlertDialog(
-              title: Text('Comments ($reportId)'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: comments.isEmpty
-                    ? const Text('No comments yet.')
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: comments.length,
-                        separatorBuilder: (_, _) => const Divider(height: 12),
-                        itemBuilder: (context, index) {
-                          return Text('• ${comments[index]}');
-                        },
-                      ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+  Color? _queueFilterAccent(String filter, XRempitStatusColors statusColors) {
+    switch (filter) {
+      case 'Pending':
+        return statusColors.pending;
+      case 'In Progress':
+        return statusColors.inProgress;
+      default:
+        return null;
+    }
   }
 
   Widget _buildLiveQueueTab(List<AdminReportItem> allReports) {
     final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
 
-    final activeReports = allReports.where((r) => !r.isSolved).toList();
+    final activeReports =
+        allReports.where((r) => isPublicMapVisibleStatus(r.status)).toList();
     activeReports.sort((a, b) {
       final rankA = reportPriorityRank(a.status, a.type);
       final rankB = reportPriorityRank(b.status, b.type);
@@ -216,6 +159,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                 return ReportFilterChipData(
                   label: '$filter ($count)',
                   selected: _selectedQueueFilter == filter,
+                  accentColor: _queueFilterAccent(filter, statusColors),
                   onSelected: (_) {
                     setState(() => _selectedQueueFilter = filter);
                   },
@@ -319,18 +263,18 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              report.description.trim().isEmpty
-                                  ? 'No description provided'
-                                  : report.description,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                color: report.description.trim().isEmpty
-                                    ? statusColors.mutedText
-                                    : theme.colorScheme.onSurface,
+                            if (report.description.trim().isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                report.description.trim(),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  color: theme.colorScheme.onSurface,
+                                ),
                               ),
-                            ),
+                            ],
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -341,7 +285,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                 ),
                                 const SizedBox(width: 4),
                                 Expanded(
-                                  child: report.geoPoint != null
+                                  child: hasValidGeoPoint(report.geoPoint)
                                       ? GestureDetector(
                                           onTap: () => openMap(report.geoPoint!),
                                           child: Text(
@@ -359,7 +303,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                         )
                                       : Text(
                                           report.location.trim().isEmpty
-                                              ? 'No location'
+                                              ? 'N/A'
                                               : report.location,
                                           style: TextStyle(
                                             color: statusColors.mutedText,
@@ -368,15 +312,43 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Reported by ${report.username} · $formattedTime',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: statusColors.mutedText,
-                              ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 14,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Reported by ${report.username}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: statusColors.mutedText,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.schedule_outlined,
+                                      size: 13.5,
+                                      color: statusColors.mutedText,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        formattedTime,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: statusColors.mutedText,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 14),
                             Row(
                               children: [
                                 Icon(
@@ -445,7 +417,9 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                   )
                                 else
                                   infoColumn,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 8),
+                                const Divider(height: 1),
+                                const SizedBox(height: 10),
                                 Wrap(
                                   spacing: 10,
                                   runSpacing: 8,
@@ -457,16 +431,6 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                         size: 18,
                                       ),
                                       label: const Text('Inspect Case'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: () =>
-                                          showComments(report.reportId),
-                                      icon: Icon(
-                                        Icons.comment_outlined,
-                                        size: 18,
-                                        color: theme.colorScheme.secondary,
-                                      ),
-                                      label: const Text('Comments'),
                                     ),
                                     OutlinedButton.icon(
                                       onPressed: () => showAuditStatusDialog(
@@ -496,10 +460,8 @@ class _AdminHomePageState extends State<AdminHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final statusColors = XRempitStatusColors.of(context);
-
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: FittedBox(
@@ -517,7 +479,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: statusColors.radarAccent,
+                    color: const Color(0xFF1D4ED8),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Text(
@@ -562,13 +524,10 @@ class _AdminHomePageState extends State<AdminHomePage> {
               },
             ),
           ],
-          bottom: TabBar(
+          bottom: const TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.center,
-            indicatorColor: statusColors.radarAccent,
-            labelColor: const Color(0xFFF8FAFC),
-            unselectedLabelColor: const Color(0xFF94A3B8),
-            tabs: const [
+            tabs: [
               Tab(
                 icon: Icon(Icons.assignment_late_outlined, size: 18),
                 text: 'Live Queue',
@@ -580,6 +539,10 @@ class _AdminHomePageState extends State<AdminHomePage> {
               Tab(
                 icon: Icon(Icons.inventory_2_outlined, size: 18),
                 text: 'Record Archive',
+              ),
+              Tab(
+                icon: Icon(Icons.analytics_outlined, size: 18),
+                text: 'Analytics',
               ),
             ],
           ),
@@ -612,6 +575,9 @@ class _AdminHomePageState extends State<AdminHomePage> {
                       onInspect: _openCaseDetail,
                     ),
                   ),
+                ),
+                AdminAnalyticsTab(
+                  reports: allReports,
                 ),
               ],
             );

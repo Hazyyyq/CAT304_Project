@@ -204,8 +204,8 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
       now: widget.now,
     );
     return visible
-        ? 'Visible on public map (<24h active)'
-        : 'Hidden from public map (>24h archived)';
+        ? 'Visible on public map'
+        : 'Hidden from public map (>24H)';
   }
 
   @override
@@ -297,47 +297,60 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                                 status: effectiveStatus,
                                 type: report.type,
                               ),
-                              if (isPrioritized)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: theme.colorScheme.primary
-                                          .withValues(alpha: 0.5),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Builder(
+                            builder: (context) {
+                              final visibleOnMap =
+                                  !parseCaseStatus(report.status).isResolved &&
+                                      isVisibleOnPublicMap(
+                                        status: report.status,
+                                        reportTime: report.timestamp,
+                                        now: widget.now,
+                                      );
+                              final badgeColor = visibleOnMap
+                                  ? statusColors.solved
+                                  : statusColors.mutedText;
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      visibleOnMap
+                                          ? Icons.public
+                                          : Icons.visibility_off_outlined,
+                                      size: 16,
+                                      color: badgeColor,
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.push_pin,
-                                        size: 12,
-                                        color: theme.colorScheme.primary,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'PRIORITIZED',
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        _publicVisibilityLabel(report),
                                         style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: theme.colorScheme.primary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: badgeColor,
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                            ],
+                              );
+                            },
                           ),
                           const SizedBox(height: 12),
                           Text(
                             report.description.trim().isEmpty
-                                ? 'No description provided'
+                                ? 'N/A'
                                 : report.description,
                             style: TextStyle(
                               fontSize: 14.5,
@@ -359,30 +372,52 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                               Expanded(
                                 child: Text(
                                   report.location.trim().isEmpty
-                                      ? (validGeo
-                                          ? '${report.geoPoint!.latitude.toStringAsFixed(5)}, ${report.geoPoint!.longitude.toStringAsFixed(5)}'
-                                          : 'No location recorded')
+                                      ? 'N/A'
                                       : report.location,
+                                  style: TextStyle(
+                                    color: report.location.trim().isEmpty
+                                        ? statusColors.mutedText
+                                        : null,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Reported by $displayUser · $formattedTime',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: statusColors.mutedText,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _publicVisibilityLabel(report),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: statusColors.radarAccent,
-                            ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 14,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Reported by $displayUser',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: statusColors.mutedText,
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.schedule_outlined,
+                                    size: 13.5,
+                                    color: statusColors.mutedText,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      formattedTime,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: statusColors.mutedText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 14),
                           Wrap(

@@ -276,6 +276,7 @@ class _ReportImagePreviewState extends State<ReportImagePreview> {
     XRempitStatusColors statusColors,
     Uint8List memoryBytes,
   ) {
+    final decodeWidth = (widget.height * 2.5).clamp(240, 1080).round();
     return _buildFramedPreview(
       context: context,
       statusColors: statusColors,
@@ -283,8 +284,10 @@ class _ReportImagePreviewState extends State<ReportImagePreview> {
         memoryBytes,
         height: widget.height,
         width: double.infinity,
+        cacheWidth: decodeWidth,
         fit: widget.fit,
         gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
         errorBuilder: (_, _, _) => _ImageFallback(
           statusColors: statusColors,
           borderRadius: widget.borderRadius,

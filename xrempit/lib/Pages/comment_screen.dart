@@ -37,6 +37,27 @@ class CommentScreen extends StatefulWidget {
 
 class _CommentScreenState extends State<CommentScreen> {
   final TextEditingController commentCtrl = TextEditingController();
+  late Stream<DocumentSnapshot> _commentsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _commentsStream = firestoreDb
+        .collection('comments_reports')
+        .doc(widget.reportId)
+        .snapshots();
+  }
+
+  @override
+  void didUpdateWidget(covariant CommentScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reportId != widget.reportId) {
+      _commentsStream = firestoreDb
+          .collection('comments_reports')
+          .doc(widget.reportId)
+          .snapshots();
+    }
+  }
 
   @override
   void dispose() {
@@ -107,10 +128,7 @@ class _CommentScreenState extends State<CommentScreen> {
                 ),
               Expanded(
                 child: StreamBuilder<DocumentSnapshot>(
-                  stream: firestoreDb
-                      .collection('comments_reports')
-                      .doc(widget.reportId)
-                      .snapshots(),
+                  stream: _commentsStream,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(child: CircularProgressIndicator());
@@ -200,7 +218,7 @@ class _CommentScreenState extends State<CommentScreen> {
                       IconButton.filled(
                         style: IconButton.styleFrom(
                           backgroundColor: theme.colorScheme.secondary,
-                          foregroundColor: Colors.white,
+                          foregroundColor: theme.colorScheme.onSecondary,
                         ),
                         icon: const Icon(Icons.send_rounded),
                         onPressed: handleSubmit,

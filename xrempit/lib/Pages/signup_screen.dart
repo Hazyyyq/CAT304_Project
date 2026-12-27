@@ -189,16 +189,32 @@ class _SignupScreenState extends State<SignupScreen> {
                       hintText: 'Confirm Password',
                       prefixIcon: Icons.lock_reset_outlined,
                     ),
-                    const SizedBox(height: 10),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Register as Police Officer'),
-                      value: isPoliceSignup,
-                      onChanged: isLoading
-                          ? null
-                          : (value) {
-                              setState(() => isPoliceSignup = value);
-                            },
+                    const SizedBox(height: 12),
+                    Material(
+                      color: statusColors.inputFill,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: statusColors.cardBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        title: const Text(
+                          'Register as Police Officer',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        value: isPoliceSignup,
+                        onChanged: isLoading
+                            ? null
+                            : (value) {
+                                setState(() => isPoliceSignup = value);
+                              },
+                      ),
                     ),
                     if (isPoliceSignup) ...[
                       const SizedBox(height: 8),
@@ -240,8 +256,16 @@ class _SignupScreenState extends State<SignupScreen> {
                           'Already a member?',
                           style: TextStyle(color: statusColors.mutedText),
                         ),
-                        GestureDetector(
-                          onTap: widget.onTap,
+                        TextButton(
+                          onPressed: widget.onTap,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           child: Text(
                             'Login now',
                             style: TextStyle(

@@ -70,7 +70,20 @@ void main() {
     expect(find.text('Sjn. Lim Wei'), findsOneWidget);
     expect(find.text('Insp. Farid Hakim'), findsNothing);
 
+    // Confirm starts disabled before choosing an officer
+    final confirmFinder = find.widgetWithText(ElevatedButton, 'Confirm');
+    expect(confirmFinder, findsOneWidget);
+    expect(tester.widget<ElevatedButton>(confirmFinder).onPressed, isNull);
+
     await tester.tap(find.text('Sjn. Lim Wei'));
+    await tester.pumpAndSettle();
+
+    // Selecting highlights the officer with a check icon without closing yet
+    expect(picked, isNull);
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(confirmFinder).onPressed, isNotNull);
+
+    await tester.tap(confirmFinder);
     await tester.pumpAndSettle();
 
     expect(picked, isNotNull);

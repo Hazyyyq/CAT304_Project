@@ -105,33 +105,25 @@ class MediaUploadButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconColor = Theme.of(context).colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8.0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           IconButton(
-            onPressed : () {
-              debugPrint("Photo button pressed");
-              onPhotoPressed();
-            },
-            icon: Icon(Icons.photo, color: Colors.white),
+            onPressed: onPhotoPressed,
+            icon: Icon(Icons.photo_outlined, color: iconColor),
             tooltip: 'Send Photo',
           ),
           IconButton(
-            onPressed: () {
-              debugPrint("Video button pressed");
-              onVideoPressed();
-            },
-            icon: Icon(Icons.videocam, color: Colors.white),
+            onPressed: onVideoPressed,
+            icon: Icon(Icons.videocam_outlined, color: iconColor),
             tooltip: 'Send Video',
           ),
           IconButton(
-            onPressed: () {
-              debugPrint("File button pressed");
-              onFilePressed();
-            },
-            icon: Icon(Icons.attach_file, color: Colors.white),
+            onPressed: onFilePressed,
+            icon: Icon(Icons.attach_file, color: iconColor),
             tooltip: 'Send File',
           ),
         ],

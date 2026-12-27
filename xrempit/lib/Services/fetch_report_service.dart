@@ -325,6 +325,8 @@ bool matchesAdminFilter(
   switch (normalizedFilter) {
     case 'all':
       return true;
+    case 'current active':
+      return isPublicMapVisibleStatus(status);
     case 'all active':
     case 'all active (incl. >24h)':
       return !solved;

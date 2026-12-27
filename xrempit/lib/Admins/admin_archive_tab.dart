@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/hotspot_detail_sheet.dart';
 import '../Components/report_search_filter_bar.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
@@ -23,11 +24,10 @@ class AdminArchiveTab extends StatefulWidget {
 class _AdminArchiveTabState extends State<AdminArchiveTab> {
   static const List<String> _statusFilters = [
     'All',
-    'Resolved',
-    'Unresolved',
-    'In Progress',
     'Pending',
-    '>24h',
+    'In Progress',
+    'Unresolved',
+    'Resolved',
   ];
 
   static const List<String> _categoryFilters = [
@@ -42,6 +42,24 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
   String _query = '';
   String _selectedStatus = 'All';
   String _selectedCategory = 'All';
+
+  Color? _statusFilterAccent(
+    String status,
+    XRempitStatusColors statusColors,
+  ) {
+    switch (status) {
+      case 'Pending':
+        return statusColors.pending;
+      case 'In Progress':
+        return statusColors.inProgress;
+      case 'Unresolved':
+        return statusColors.unresolved;
+      case 'Resolved':
+        return statusColors.solved;
+      default:
+        return null;
+    }
+  }
 
   @override
   void dispose() {
@@ -93,14 +111,22 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
             return ReportFilterChipData(
               label: '$status ($count)',
               selected: _selectedStatus == status,
+              accentColor: _statusFilterAccent(status, statusColors),
               onSelected: (_) => setState(() => _selectedStatus = status),
             );
           }).toList(),
           secondaryFilters: _categoryFilters.map((category) {
+            final brightness = Theme.of(context).brightness;
             return ReportFilterChipData(
               label: category,
               selected: _selectedCategory == category,
-              usePrimaryAccent: true,
+              usePrimaryAccent: category == 'All',
+              accentColor: category == 'All'
+                  ? null
+                  : HotspotDetailSheet.colorForType(
+                      category,
+                      brightness: brightness,
+                    ),
               onSelected: (_) => setState(() => _selectedCategory = category),
             );
           }).toList(),
@@ -140,7 +166,6 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                     final item = filtered[index];
                     final formattedTime =
                         DateFormat('dd MMM yyyy · HH:mm').format(item.timestamp);
-                    final expired24h = item.isOlderThan24h();
 
                     return Card(
                       margin: const EdgeInsets.symmetric(
@@ -190,27 +215,6 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
-                                        if (expired24h)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: statusColors.mutedText
-                                                  .withValues(alpha: 0.14),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              '>24h',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: statusColors.mutedText,
-                                              ),
-                                            ),
-                                          ),
                                       ],
                                     ),
                                   ),
@@ -230,9 +234,7 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                item.userId.isEmpty
-                                    ? '${item.username} · $formattedTime'
-                                    : '${item.username} (${item.userId}) · $formattedTime',
+                                '${item.username} · $formattedTime',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: statusColors.mutedText,

@@ -7,12 +7,14 @@ class ReportFilterChipData {
   final bool selected;
   final ValueChanged<bool> onSelected;
   final bool usePrimaryAccent;
+  final Color? accentColor;
 
   const ReportFilterChipData({
     required this.label,
     required this.selected,
     required this.onSelected,
     this.usePrimaryAccent = false,
+    this.accentColor,
   });
 }
 
@@ -41,28 +43,34 @@ class ReportSearchFilterBar extends StatelessWidget {
     XRempitStatusColors statusColors,
     List<ReportFilterChipData> filters,
   ) {
+    final isDark = theme.brightness == Brightness.dark;
     return Center(
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: filters.map((item) {
-            final accent = item.usePrimaryAccent
-                ? theme.colorScheme.primary
-                : theme.colorScheme.secondary;
+            final accent = item.accentColor ??
+                (item.usePrimaryAccent
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.secondary);
             return Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
                 label: Text(item.label),
                 selected: item.selected,
-                selectedColor:
-                    accent.withValues(alpha: item.usePrimaryAccent ? 0.14 : 0.16),
+                showCheckmark: false,
+                backgroundColor: statusColors.inputFill,
+                selectedColor: accent.withValues(alpha: isDark ? 0.22 : 0.14),
                 labelStyle: TextStyle(
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  fontWeight: item.selected ? FontWeight.w700 : FontWeight.w600,
                   color: item.selected ? accent : theme.colorScheme.onSurface,
                 ),
                 side: BorderSide(
-                  color: item.selected ? accent : statusColors.cardBorder,
+                  color: item.selected
+                      ? accent.withValues(alpha: isDark ? 0.7 : 0.6)
+                      : statusColors.cardBorder,
                 ),
                 onSelected: item.onSelected,
               ),

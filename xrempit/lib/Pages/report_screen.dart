@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../Components/button_mng.dart';
+import '../Components/hotspot_detail_sheet.dart';
 import '../Components/text_file_mng.dart';
 import '../Services/ai_detection_service.dart';
 import '../Services/fetch_location_service.dart';
@@ -418,20 +419,26 @@ class _ReportScreenState extends State<ReportScreen> {
                       runSpacing: 8,
                       children: _categories.map((item) {
                         final selected = category == item;
+                        final isDark = theme.brightness == Brightness.dark;
+                        final chipColor = HotspotDetailSheet.colorForType(
+                          item,
+                          brightness: theme.brightness,
+                        );
                         return ChoiceChip(
                           label: Text(item),
                           selected: selected,
+                          backgroundColor: statusColors.inputFill,
                           selectedColor:
-                              theme.colorScheme.primary.withValues(alpha: 0.16),
+                              chipColor.withValues(alpha: isDark ? 0.22 : 0.14),
                           labelStyle: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: selected
-                                ? theme.colorScheme.primary
+                                ? chipColor
                                 : theme.colorScheme.onSurface,
                           ),
                           side: BorderSide(
                             color: selected
-                                ? theme.colorScheme.primary
+                                ? chipColor
                                 : statusColors.cardBorder,
                           ),
                           onSelected: isLoading

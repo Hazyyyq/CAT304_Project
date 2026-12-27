@@ -133,8 +133,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                 'Not a member?',
                                 style: TextStyle(color: statusColors.mutedText),
                               ),
-                              GestureDetector(
-                                onTap: widget.onTap,
+                              TextButton(
+                                onPressed: widget.onTap,
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: const Size(0, 36),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
                                 child: Text(
                                   'Register now',
                                   style: TextStyle(
@@ -152,10 +161,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            const Positioned(
-              top: 8,
-              right: 8,
-              child: ThemeToggleButton(),
+            Positioned(
+              top: 10,
+              right: 12,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: statusColors.cardBorder),
+                ),
+                child: const ThemeToggleButton(),
+              ),
             ),
           ],
         ),

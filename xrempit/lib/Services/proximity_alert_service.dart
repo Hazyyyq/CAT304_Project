@@ -107,10 +107,27 @@ class ProximityAlertService {
         return null;
       }
 
-      final LocationSettings locationSettings = LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilterMeters,
-      );
+      final LocationSettings locationSettings =
+          (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ? AndroidSettings(
+                  accuracy: LocationAccuracy.high,
+                  distanceFilter: distanceFilterMeters,
+                  intervalDuration: const Duration(seconds: 5),
+                  foregroundNotificationConfig:
+                      const ForegroundNotificationConfig(
+                    notificationTitle: 'XRempit Live Safety Radar',
+                    notificationText:
+                        'Monitoring 10 KM hotspot proximity in the background',
+                    enableWakeLock: true,
+                    setOngoing: true,
+                  ),
+                )
+              : LocationSettings(
+                  accuracy: kIsWeb
+                      ? LocationAccuracy.medium
+                      : LocationAccuracy.high,
+                  distanceFilter: distanceFilterMeters,
+                );
 
       return Geolocator.getPositionStream(locationSettings: locationSettings);
     } catch (e) {

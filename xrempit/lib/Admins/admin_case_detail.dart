@@ -5,13 +5,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../Components/comment_message_tile.dart';
 import '../Components/report_image_preview.dart';
 import '../Components/status_pill.dart';
 import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
+import '../Police/police_triage_utils.dart';
 import '../Services/admin_audit_service.dart';
 import '../Services/ai_detection_service.dart';
 import '../Services/comment_service.dart';
@@ -170,14 +170,10 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   }
 
   Future<void> _openMap(GeoPoint point) async {
-    final url =
-        'https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}';
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else if (mounted) {
+      final launched = await openGoogleMapsForPoint(point);
+      if (!launched && mounted) {
         messenger.showSnackBar(
           const SnackBar(content: Text('Could not open map.')),
         );
@@ -381,9 +377,9 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                                 Flexible(
                                   child: Text(
                                     visibleOnPublicMap
-                                        ? 'Active on public map (< 24h)'
+                                        ? 'Active on public map'
                                         : expired24h
-                                            ? 'Hidden from public map (> 24h expired — retained for HQ)'
+                                            ? 'Hidden from public map (>24H)'
                                             : 'Hidden from public map (status: ${currentReport.status})',
                                     style: TextStyle(
                                       fontSize: 12.5,
@@ -401,14 +397,12 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                           _MetaRow(
                             label: 'Description',
                             value: currentReport.description.trim().isEmpty
-                                ? 'No description provided'
+                                ? 'N/A'
                                 : currentReport.description,
                           ),
                           _MetaRow(
                             label: 'Reporter',
-                            value: currentReport.userId.isEmpty
-                                ? currentReport.username
-                                : '${currentReport.username} (${currentReport.userId})',
+                            value: currentReport.username,
                           ),
                           _MetaRow(
                             label: 'Submitted',
@@ -417,7 +411,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                           _MetaRow(
                             label: 'Location',
                             value: currentReport.location.trim().isEmpty
-                                ? 'Not specified'
+                                ? 'N/A'
                                 : currentReport.location,
                           ),
                           _MetaRow(
@@ -449,7 +443,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                                           : 'Reassign Officer'),
                                 ),
                               ),
-                              if (currentReport.geoPoint != null)
+                              if (hasValidGeoPoint(currentReport.geoPoint))
                                 OutlinedButton.icon(
                                   onPressed: () =>
                                       _openMap(currentReport.geoPoint!),
@@ -605,7 +599,7 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                     ),
                     const SizedBox(height: 14),
                     _SectionCard(
-                      title: 'Officer Action & Roadblock Evidence',
+                      title: 'Officer Action & Evidence',
                       child: StreamBuilder<List<PoliceActionReport>>(
                         stream: _policeActionsStream,
                         builder: (context, actionSnapshot) {
@@ -949,11 +943,14 @@ class _AdminAuditControlsCardState extends State<AdminAuditControlsCard> {
             runSpacing: 8,
             children: adminAuditStatuses.map((status) {
               final selected = _selectedStatus == status;
+              final isDark = Theme.of(context).brightness == Brightness.dark;
               final badgeColor = statusColors.colorForStatus(status);
               return ChoiceChip(
                 label: Text(status),
                 selected: selected,
-                selectedColor: badgeColor.withValues(alpha: 0.16),
+                backgroundColor: statusColors.inputFill,
+                selectedColor:
+                    badgeColor.withValues(alpha: isDark ? 0.22 : 0.14),
                 labelStyle: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: selected
@@ -1045,11 +1042,15 @@ Future<void> showAuditStatusDialog(
                     runSpacing: 8,
                     children: adminAuditStatuses.map((status) {
                       final isSelected = selectedStatus == status;
+                      final isDark =
+                          Theme.of(context).brightness == Brightness.dark;
                       final color = statusColors.colorForStatus(status);
                       return ChoiceChip(
                         label: Text(status),
                         selected: isSelected,
-                        selectedColor: color.withValues(alpha: 0.16),
+                        backgroundColor: statusColors.inputFill,
+                        selectedColor:
+                            color.withValues(alpha: isDark ? 0.22 : 0.14),
                         labelStyle: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: isSelected

@@ -17,6 +17,17 @@ class UserProfilesScreen extends StatefulWidget {
 }
 
 class _UserProfilesScreenState extends State<UserProfilesScreen> {
+  String? _cachedUid;
+  Stream<DocumentSnapshot>? _userStream;
+
+  Stream<DocumentSnapshot> _getUserStream(String uid) {
+    if (_cachedUid != uid || _userStream == null) {
+      _cachedUid = uid;
+      _userStream = firestoreDb.collection('users').doc(uid).snapshots();
+    }
+    return _userStream!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -33,7 +44,7 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
       body: user == null
           ? const Center(child: Text('Not signed in'))
           : StreamBuilder<DocumentSnapshot>(
-              stream: firestoreDb.collection('users').doc(user.uid).snapshots(),
+              stream: _getUserStream(user.uid),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -130,20 +141,6 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                               isEditable: false,
                             ),
                           ],
-                          if (!isAdmin && !isPolice) ...[
-                            ProfileBlock(
-                              text: 'Course',
-                              detailsText: userInfo.course,
-                              typeDetails: 'course',
-                              isEditable: true,
-                            ),
-                            ProfileBlock(
-                              text: 'Emergency Contact',
-                              detailsText: userInfo.emergencyContact,
-                              typeDetails: 'emergency_contact',
-                              isEditable: true,
-                            ),
-                          ],
                           ProfileBlock(
                             text: 'Email',
                             detailsText: userInfo.email,
@@ -162,14 +159,15 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                             builder: (context, mode, _) {
                               final isDark = Theme.of(context).brightness ==
                                   Brightness.dark;
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.surface,
+                              return Material(
+                                color: theme.colorScheme.surface,
+                                shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
+                                  side: BorderSide(
                                     color: statusColors.cardBorder,
                                   ),
                                 ),
+                                clipBehavior: Clip.antiAlias,
                                 child: SwitchListTile(
                                   title: const Text(
                                     'Dark Mode',

@@ -271,9 +271,25 @@ class _PoliceActionFormScreenState extends State<PoliceActionFormScreen> {
                 runSpacing: 8,
                 children: policeActionStatuses.map((status) {
                   final selected = _selectedStatus == status;
+                  final isDark = theme.brightness == Brightness.dark;
+                  final statusColor =
+                      statusColors.colorForStatus(status.firestoreValue);
                   return ChoiceChip(
                     label: Text(status.firestoreValue),
                     selected: selected,
+                    backgroundColor: statusColors.inputFill,
+                    selectedColor:
+                        statusColor.withValues(alpha: isDark ? 0.22 : 0.14),
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? statusColor
+                          : theme.colorScheme.onSurface,
+                    ),
+                    side: BorderSide(
+                      color:
+                          selected ? statusColor : statusColors.cardBorder,
+                    ),
                     onSelected: _isSubmitting
                         ? null
                         : (_) {
