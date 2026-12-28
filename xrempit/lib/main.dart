@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -19,8 +19,8 @@ import 'Pages/report_screen.dart';
 import 'Pages/report_list_screen.dart';
 import 'Pages/heatmap_screen.dart';
 
-/// Set to `false` to disable all development tools (user switcher & Simulate GPS).
-const bool kEnableDevMode = true;
+/// Automatically enabled in local debug runs and disabled in release builds.
+const bool kEnableDevMode = kDebugMode;
 const bool kEnableDevUserSwitcher = kEnableDevMode;
 const bool kEnableDevSimulateGps = kEnableDevMode;
 

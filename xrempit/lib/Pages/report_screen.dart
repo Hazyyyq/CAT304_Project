@@ -441,7 +441,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'AI violation tags will be scanned automatically with your YOLO model (Gemini fallback).',
+                        'AI violation tags will be scanned automatically',
                         style: TextStyle(
                           fontSize: 12,
                           color: statusColors.mutedText,

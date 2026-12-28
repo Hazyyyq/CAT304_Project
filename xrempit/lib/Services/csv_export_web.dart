@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
@@ -16,11 +17,20 @@ Future<CsvExportResult> exportCsvPlatform({
   final anchor = web.HTMLAnchorElement()
     ..href = url
     ..download = filename
+    ..rel = 'noopener'
     ..style.display = 'none';
   web.document.body?.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  web.URL.revokeObjectURL(url);
+
+  // Delay revoking the Blob URL so mobile browsers can start the download.
+  unawaited(
+    Future<void>.delayed(const Duration(seconds: 5), () {
+      try {
+        web.URL.revokeObjectURL(url);
+      } catch (_) {}
+    }),
+  );
 
   return CsvExportResult(
     downloadedFile: true,

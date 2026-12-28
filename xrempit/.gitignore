@@ -24,6 +24,7 @@ migrate_working_dir/
 #.vscode/
 
 .graphify-out/
+.firebase/
 ai_server/__pycache__/
 #ai_server/models/*.pt
 
