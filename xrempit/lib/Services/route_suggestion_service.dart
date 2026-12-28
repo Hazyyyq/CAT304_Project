@@ -94,7 +94,7 @@ class RouteSuggestionService {
       'https://router.project-osrm.org/route/v1/driving/'
       '${origin.longitude},${origin.latitude};'
       '${destination.longitude},${destination.latitude}'
-      '?overview=full&geometries=geojson',
+      '?overview=simplified&geometries=geojson',
     );
 
     try {

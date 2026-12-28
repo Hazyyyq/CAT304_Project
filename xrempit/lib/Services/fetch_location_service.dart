@@ -28,11 +28,11 @@ Future<Position?> getCurrentLocation() async {
     }
 
     return await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 5),
+      locationSettings: LocationSettings(
+        accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
+        timeLimit: Duration(seconds: kIsWeb ? 3 : 5),
       ),
-    ).timeout(const Duration(seconds: 6));
+    ).timeout(Duration(seconds: kIsWeb ? 4 : 6));
   } catch (e) {
     debugPrint("Error getting current position: $e");
     if (!kIsWeb) {

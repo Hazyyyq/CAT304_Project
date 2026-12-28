@@ -107,10 +107,27 @@ class ProximityAlertService {
         return null;
       }
 
-      final LocationSettings locationSettings = LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilterMeters,
-      );
+      final LocationSettings locationSettings =
+          (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ? AndroidSettings(
+                  accuracy: LocationAccuracy.high,
+                  distanceFilter: distanceFilterMeters,
+                  intervalDuration: const Duration(seconds: 5),
+                  foregroundNotificationConfig:
+                      const ForegroundNotificationConfig(
+                    notificationTitle: 'XRempit Live Safety Radar',
+                    notificationText:
+                        'Monitoring 10 KM hotspot proximity in the background',
+                    enableWakeLock: true,
+                    setOngoing: true,
+                  ),
+                )
+              : LocationSettings(
+                  accuracy: kIsWeb
+                      ? LocationAccuracy.medium
+                      : LocationAccuracy.high,
+                  distanceFilter: distanceFilterMeters,
+                );
 
       return Geolocator.getPositionStream(locationSettings: locationSettings);
     } catch (e) {
@@ -152,10 +169,12 @@ class ProximityAlertService {
       final String status = (data['Status'] ?? '').toString();
       if (!isPublicMapVisibleStatus(status)) continue;
 
-      final Timestamp? timestamp = data['Time'] as Timestamp?;
+      final rawTime = data['Time'];
+      final Timestamp? timestamp = rawTime is Timestamp ? rawTime : null;
       if (!isWithin24Hours(timestamp)) continue;
 
-      final GeoPoint? geoPoint = data['GeoPoint'] as GeoPoint?;
+      final rawGeo = data['GeoPoint'];
+      final GeoPoint? geoPoint = rawGeo is GeoPoint ? rawGeo : null;
       if (geoPoint == null) continue;
 
       // Ignore placeholder (0, 0) coordinates when reporter had GPS disabled

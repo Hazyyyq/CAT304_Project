@@ -33,16 +33,20 @@ class HotspotDetailSheet extends StatelessWidget {
     this.imageUrl = '',
   });
 
-  static Color colorForType(String type) {
+  static Color colorForType(
+    String type, {
+    Brightness brightness = Brightness.light,
+  }) {
+    final isDark = brightness == Brightness.dark;
     switch (type.trim()) {
       case 'Illegal Racing':
-        return Colors.redAccent.shade700;
+        return isDark ? const Color(0xFFF87171) : const Color(0xFFC81E1E);
       case 'Accident':
-        return Colors.deepOrange.shade700;
+        return isDark ? const Color(0xFFFB923C) : const Color(0xFFC2410C);
       case 'Gathering':
-        return Colors.amber.shade800;
+        return isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
       default:
-        return Colors.indigo.shade600;
+        return isDark ? const Color(0xFF818CF8) : const Color(0xFF4338CA);
     }
   }
 
@@ -104,6 +108,11 @@ class HotspotDetailSheet extends StatelessWidget {
     );
   }
 
+  bool get _hasValidCoordinates =>
+      coordinates.latitude.isFinite &&
+      coordinates.longitude.isFinite &&
+      (coordinates.latitude != 0 || coordinates.longitude != 0);
+
   Future<void> _openInGoogleMaps(BuildContext context) async {
     final Uri uri = Uri.parse(
       'https://www.google.com/maps/search/?api=1&query=${coordinates.latitude},${coordinates.longitude}',
@@ -121,7 +130,7 @@ class HotspotDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final statusColors = XRempitStatusColors.of(context);
-    final Color themeColor = colorForType(type);
+    final Color themeColor = colorForType(type, brightness: theme.brightness);
     final bool inZone =
         distanceKm <= ProximityAlertService.defaultAlertRadiusKm;
     final String formattedTime = timestamp != null
@@ -169,12 +178,37 @@ class HotspotDetailSheet extends StatelessWidget {
                           color: themeColor,
                         ),
                       ),
-                      Text(
-                        type,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            type,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (reportId.trim().isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusColors.inputFill,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                reportId.trim(),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -222,22 +256,36 @@ class HotspotDetailSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.location_on_outlined,
-                  size: 18,
-                  color: statusColors.mutedText,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$locationName (${coordinates.latitude.toStringAsFixed(4)}, ${coordinates.longitude.toStringAsFixed(4)})',
-                    style: const TextStyle(fontSize: 13.5),
-                  ),
-                ),
-              ],
+            Builder(
+              builder: (context) {
+                final cleanLoc = locationName.trim();
+                final displayLoc = (cleanLoc.isEmpty ||
+                        cleanLoc.toLowerCase() == 'pinned hotspot')
+                    ? 'N/A'
+                    : cleanLoc;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: 18,
+                      color: statusColors.mutedText,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        displayLoc,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: displayLoc == 'N/A'
+                              ? statusColors.mutedText
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 6),
             Row(
@@ -246,7 +294,7 @@ class HotspotDetailSheet extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '#$reportId · $formattedTime',
+                    formattedTime,
                     style: TextStyle(
                       fontSize: 13,
                       color: statusColors.mutedText,
@@ -270,14 +318,16 @@ class HotspotDetailSheet extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openInGoogleMaps(context),
-                    icon: const Icon(Icons.map_outlined, size: 18),
-                    label: const Text('Google Maps'),
+                if (_hasValidCoordinates) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openInGoogleMaps(context),
+                      icon: const Icon(Icons.map_outlined, size: 18),
+                      label: const Text('Google Maps'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () => Navigator.pop(context),

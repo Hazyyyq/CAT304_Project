@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../Components/report_block.dart';
+import '../Components/smooth_motion.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -157,22 +158,30 @@ class _LiveReportsViewState extends State<LiveReportsView> {
                         )
                         .length;
                     final isSelected = _selectedFilter == filter;
+                    final chipAccent = filter == 'All'
+                        ? theme.colorScheme.secondary
+                        : statusColors.colorForStatus(filter);
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: Text('$filter ($count)'),
                         selected: isSelected,
-                        selectedColor:
-                            theme.colorScheme.secondary.withValues(alpha: 0.16),
+                        showCheckmark: false,
+                        backgroundColor: statusColors.inputFill,
+                        selectedColor: chipAccent.withValues(
+                          alpha:
+                              theme.brightness == Brightness.dark ? 0.22 : 0.14,
+                        ),
                         labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w600,
                           color: isSelected
-                              ? theme.colorScheme.secondary
+                              ? chipAccent
                               : theme.colorScheme.onSurface,
                         ),
                         side: BorderSide(
                           color: isSelected
-                              ? theme.colorScheme.secondary
+                              ? chipAccent
                               : statusColors.cardBorder,
                         ),
                         onSelected: (_) {
@@ -249,16 +258,21 @@ class _LiveReportsViewState extends State<LiveReportsView> {
                     itemCount: filteredReports.length,
                     itemBuilder: (context, index) {
                       final report = filteredReports[index];
-                      return ReportBlock(
-                        reportId: report.reportId,
-                        title: report.type,
-                        description: report.description,
-                        date: DateFormat('yyyy-MM-dd').format(report.timestamp),
-                        time: DateFormat('HH:mm:ss').format(report.timestamp),
-                        status: report.status,
-                        location: report.location,
-                        type: report.type,
-                        imageUrl: report.imageURL,
+                      return ScrollRevealItem(
+                        key: ValueKey('live_${report.docId}'),
+                        index: index,
+                        child: ReportBlock(
+                          reportId: report.reportId,
+                          title: report.type,
+                          description: report.description,
+                          date: DateFormat('yyyy-MM-dd').format(report.timestamp),
+                          time: DateFormat('HH:mm:ss').format(report.timestamp),
+                          status: report.status,
+                          location: report.location,
+                          type: report.type,
+                          imageUrl: report.imageURL,
+                          geoPoint: report.geoPoint,
+                        ),
                       );
                     },
                   ),

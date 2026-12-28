@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'Admins/admin_home.dart';
 import 'Components/dev_user_switcher.dart';
+import 'Components/launch_splash_gate.dart';
 import 'Components/xrempit_logo.dart';
 import 'Police/police_home_page.dart';
 import 'Routes/app_routes.dart';
@@ -34,8 +35,7 @@ void main() async {
   );
   if (kIsWeb) {
     firestoreDb.settings = const Settings(
-      webExperimentalForceLongPolling: true,
-      webExperimentalAutoDetectLongPolling: false,
+      webExperimentalAutoDetectLongPolling: true,
     );
   }
   runApp(const XRempitApp());
@@ -59,15 +59,26 @@ class XRempitApp extends StatelessWidget {
           themeMode: mode,
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
-          builder: (kEnableDevUserSwitcher || kEnableDevSimulateGps)
-              ? (context, child) => DevUserSwitcherOverlay(
-                    enabled: kEnableDevUserSwitcher,
-                    simulateGpsEnabled: kEnableDevSimulateGps,
-                    navigatorKey: xrempitNavigatorKey,
-                    messengerKey: xrempitMessengerKey,
-                    child: child ?? const SizedBox.shrink(),
+          builder: (context, child) {
+            final Widget appChild = child ?? const SizedBox.shrink();
+            final Widget content = kEnableDevMode
+                ? ValueListenableBuilder<bool>(
+                    valueListenable: devModeEnabled,
+                    builder: (context, isDebugActive, _) {
+                      return DevUserSwitcherOverlay(
+                        enabled: kEnableDevUserSwitcher && isDebugActive,
+                        simulateGpsEnabled:
+                            kEnableDevSimulateGps && isDebugActive,
+                        devModeAvailable: kEnableDevMode,
+                        navigatorKey: xrempitNavigatorKey,
+                        messengerKey: xrempitMessengerKey,
+                        child: appChild,
+                      );
+                    },
                   )
-              : null,
+                : appChild;
+            return LaunchSplashGate(child: content);
+          },
         );
       },
     );

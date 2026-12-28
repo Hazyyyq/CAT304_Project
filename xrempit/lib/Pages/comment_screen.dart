@@ -37,6 +37,28 @@ class CommentScreen extends StatefulWidget {
 
 class _CommentScreenState extends State<CommentScreen> {
   final TextEditingController commentCtrl = TextEditingController();
+  Stream<DocumentSnapshot>? _commentsStream;
+  bool _isSubmitting = false;
+
+  Stream<DocumentSnapshot>? _createCommentsStream(String reportId) {
+    final cleanId = reportId.trim();
+    if (cleanId.isEmpty) return null;
+    return firestoreDb.collection('comments_reports').doc(cleanId).snapshots();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _commentsStream = _createCommentsStream(widget.reportId);
+  }
+
+  @override
+  void didUpdateWidget(covariant CommentScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reportId != widget.reportId) {
+      _commentsStream = _createCommentsStream(widget.reportId);
+    }
+  }
 
   @override
   void dispose() {
@@ -45,19 +67,26 @@ class _CommentScreenState extends State<CommentScreen> {
   }
 
   Future<void> handleSubmit() async {
+    if (_isSubmitting) return;
+    final cleanReportId = widget.reportId.trim();
     final text = commentCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (cleanReportId.isEmpty || text.isEmpty) return;
 
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _isSubmitting = true);
     try {
-      await submitComment(widget.reportId, text);
+      await submitComment(cleanReportId, text);
       if (mounted) {
         commentCtrl.clear();
       }
     } catch (e) {
-      messenger.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(content: Text('Failed to submit comment: $e')),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
 
@@ -106,15 +135,35 @@ class _CommentScreenState extends State<CommentScreen> {
                   reportedAt: widget.reportedAt,
                 ),
               Expanded(
-                child: StreamBuilder<DocumentSnapshot>(
-                  stream: firestoreDb
-                      .collection('comments_reports')
-                      .doc(widget.reportId)
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
+                child: _commentsStream == null
+                    ? Center(
+                        child: Text(
+                          'Comments unavailable for this report.',
+                          style: TextStyle(color: statusColors.mutedText),
+                        ),
+                      )
+                    : StreamBuilder<DocumentSnapshot>(
+                        stream: _commentsStream,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) {
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  'Failed to load comments.',
+                                  style:
+                                      TextStyle(color: theme.colorScheme.error),
+                                ),
+                              ),
+                            );
+                          }
+
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
 
                     if (!snapshot.hasData || !snapshot.data!.exists) {
                       return Center(
@@ -200,10 +249,19 @@ class _CommentScreenState extends State<CommentScreen> {
                       IconButton.filled(
                         style: IconButton.styleFrom(
                           backgroundColor: theme.colorScheme.secondary,
-                          foregroundColor: Colors.white,
+                          foregroundColor: theme.colorScheme.onSecondary,
                         ),
-                        icon: const Icon(Icons.send_rounded),
-                        onPressed: handleSubmit,
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded),
+                        onPressed: _isSubmitting ? null : handleSubmit,
                       ),
                     ],
                   ),

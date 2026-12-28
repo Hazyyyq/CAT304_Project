@@ -14,10 +14,14 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final statusColors = XRempitStatusColors.of(context);
     final normalizedStatus = status.trim().toLowerCase();
 
-    final Color bgColor = statusColors.colorForStatus(status, type: type);
+    final Color accentColor = statusColors.colorForStatus(status, type: type);
+    final Color bgColor =
+        isDark ? accentColor.withValues(alpha: 0.16) : accentColor;
+    final Color fgColor = isDark ? accentColor : Colors.white;
 
     final String label;
     final IconData icon;
@@ -36,25 +40,28 @@ class StatusPill extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(999),
+        border: isDark
+            ? Border.all(color: accentColor.withValues(alpha: 0.45))
+            : null,
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: Colors.white),
+            Icon(icon, size: 13.5, color: fgColor),
             const SizedBox(width: 5),
             Text(
               label,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: fgColor,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
+                letterSpacing: 0.35,
               ),
             ),
           ],

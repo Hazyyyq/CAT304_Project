@@ -53,21 +53,23 @@ class XRempitMapOverlayLayer extends StatelessWidget {
 
     return SizedBox.expand(
       child: IgnorePointer(
-        child: CustomPaint(
-          painter: _XRempitMapOverlayPainter(
-            camera: camera,
-            distance: _distance,
-            circleCenter: circleCenter,
-            circleRadiusMeters: circleRadiusMeters,
-            circleFillColor: circleFillColor,
-            circleBorderColor: circleBorderColor,
-            circleBorderWidth: circleBorderWidth,
-            routePoints: routePoints,
-            secondaryRoutePoints: secondaryRoutePoints,
-            routeColor: routeColor,
-            routeStrokeWidth: routeStrokeWidth,
-            routeBorderColor: routeBorderColor,
-            routeBorderWidth: routeBorderWidth,
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _XRempitMapOverlayPainter(
+              camera: camera,
+              distance: _distance,
+              circleCenter: circleCenter,
+              circleRadiusMeters: circleRadiusMeters,
+              circleFillColor: circleFillColor,
+              circleBorderColor: circleBorderColor,
+              circleBorderWidth: circleBorderWidth,
+              routePoints: routePoints,
+              secondaryRoutePoints: secondaryRoutePoints,
+              routeColor: routeColor,
+              routeStrokeWidth: routeStrokeWidth,
+              routeBorderColor: routeBorderColor,
+              routeBorderWidth: routeBorderWidth,
+            ),
           ),
         ),
       ),

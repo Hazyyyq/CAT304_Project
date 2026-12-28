@@ -42,6 +42,7 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
   final TextEditingController _searchCtrl = TextEditingController();
   late Future<List<RegisteredOfficer>> _officersFuture;
   String _query = '';
+  RegisteredOfficer? _selectedOfficer;
 
   @override
   void initState() {
@@ -197,18 +198,33 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (context, index) {
                         final officer = filtered[index];
+                        final isDark = theme.brightness == Brightness.dark;
                         final isCurrent =
                             widget.currentOfficerUid.isNotEmpty &&
                                 officer.uid == widget.currentOfficerUid;
+                        final isSelected = _selectedOfficer?.uid == officer.uid;
+
+                        final tileColor = isSelected
+                            ? theme.colorScheme.secondary
+                                .withValues(alpha: isDark ? 0.24 : 0.14)
+                            : isCurrent
+                                ? statusColors.inProgress
+                                    .withValues(alpha: isDark ? 0.10 : 0.06)
+                                : statusColors.inputFill;
+                        final borderColor = isSelected
+                            ? theme.colorScheme.secondary
+                            : isCurrent
+                                ? statusColors.inProgress.withValues(alpha: 0.5)
+                                : statusColors.cardBorder;
 
                         return Material(
-                          color: isCurrent
-                              ? statusColors.inProgress.withValues(alpha: 0.1)
-                              : statusColors.inputFill,
+                          color: tileColor,
                           borderRadius: BorderRadius.circular(10),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
-                            onTap: () => Navigator.pop(context, officer),
+                            onTap: () {
+                              setState(() => _selectedOfficer = officer);
+                            },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -217,21 +233,24 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: isCurrent
-                                      ? statusColors.inProgress
-                                      : statusColors.cardBorder,
+                                  color: borderColor,
+                                  width: isSelected ? 1.8 : 1.0,
                                 ),
                               ),
                               child: Row(
                                 children: [
                                   CircleAvatar(
                                     radius: 16,
-                                    backgroundColor: statusColors.inProgress
-                                        .withValues(alpha: 0.14),
+                                    backgroundColor: (isSelected
+                                            ? theme.colorScheme.secondary
+                                            : statusColors.inProgress)
+                                        .withValues(alpha: isSelected ? 0.24 : 0.14),
                                     child: Icon(
                                       Icons.local_police_outlined,
                                       size: 16,
-                                      color: statusColors.inProgress,
+                                      color: isSelected
+                                          ? theme.colorScheme.secondary
+                                          : statusColors.inProgress,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -242,9 +261,12 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
                                       children: [
                                         Text(
                                           officer.displayName,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w700,
+                                            color: isSelected
+                                                ? theme.colorScheme.secondary
+                                                : theme.colorScheme.onSurface,
                                           ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -276,14 +298,22 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
                                         color: statusColors.inProgress,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
-                                      child: const Text(
+                                      child: Text(
                                         'Assigned',
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: theme.colorScheme.onSecondary,
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
+                                    ),
+                                  ],
+                                  if (isSelected) ...[
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      Icons.check_circle,
+                                      size: 20,
+                                      color: theme.colorScheme.secondary,
                                     ),
                                   ],
                                 ],
@@ -304,6 +334,13 @@ class _AssignOfficerDialogState extends State<_AssignOfficerDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _selectedOfficer != null &&
+                  _selectedOfficer!.uid != widget.currentOfficerUid
+              ? () => Navigator.pop(context, _selectedOfficer)
+              : null,
+          child: const Text('Confirm'),
         ),
       ],
     );

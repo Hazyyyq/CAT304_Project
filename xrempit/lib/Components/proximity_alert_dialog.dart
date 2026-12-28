@@ -22,6 +22,9 @@ class ProximityAlertDialog extends StatefulWidget {
     required List<NearbyHotspot> newlyEnteredHotspots,
     required VoidCallback onLocateNearest,
   }) {
+    if (newlyEnteredHotspots.isEmpty) {
+      return Future<void>.value();
+    }
     return showDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -43,6 +46,7 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
   Timer? _countdownTimer;
   int _secondsRemaining = _autoDismissSeconds;
   bool _didTriggerAction = false;
+  bool _isClosing = false;
 
   @override
   void initState() {
@@ -67,12 +71,23 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
 
   void _closeDialog({VoidCallback? afterClose}) {
     _countdownTimer?.cancel();
-    if (!mounted) return;
+    if (!mounted || _isClosing) return;
+    _isClosing = true;
     if (afterClose != null && !_didTriggerAction) {
       _didTriggerAction = true;
       afterClose();
     }
-    Navigator.of(context, rootNavigator: true).maybePop();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    } else if (navigator.canPop()) {
+      navigator.pop();
+    }
   }
 
   @override
@@ -83,14 +98,26 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.newlyEnteredHotspots.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final statusColors = XRempitStatusColors.of(context);
     final NearbyHotspot closest = widget.newlyEnteredHotspots.first;
     final int extraCount = widget.newlyEnteredHotspots.length - 1;
-    final Color accentColor = HotspotDetailSheet.colorForType(closest.type);
+    final Color accentColor = HotspotDetailSheet.colorForType(
+      closest.type,
+      brightness: theme.brightness,
+    );
+    final Color headerColor =
+        isDark ? const Color(0xFFB91C1C) : theme.colorScheme.primary;
 
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: statusColors.cardBorder),
+      ),
       titlePadding: EdgeInsets.zero,
       title: Column(
         mainAxisSize: MainAxisSize.min,
@@ -98,22 +125,23 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.red.shade800,
+              color: headerColor,
               borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(18)),
+                  const BorderRadius.vertical(top: Radius.circular(17)),
             ),
             child: Row(
               children: [
                 const Icon(Icons.volume_up_rounded,
-                    color: Colors.white, size: 24),
+                    color: Colors.white, size: 22),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Text(
                     'PROXIMITY SAFETY ALERT',
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
                     ),
                   ),
                 ),
@@ -139,8 +167,8 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
           LinearProgressIndicator(
             value: _secondsRemaining / _autoDismissSeconds,
             minHeight: 4,
-            backgroundColor: Colors.red.shade100,
-            valueColor: AlwaysStoppedAnimation<Color>(Colors.amber.shade600),
+            backgroundColor: headerColor.withValues(alpha: isDark ? 0.28 : 0.16),
+            valueColor: AlwaysStoppedAnimation<Color>(statusColors.pending),
           ),
         ],
       ),
@@ -236,7 +264,7 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red.shade800,
+            backgroundColor: headerColor,
             foregroundColor: Colors.white,
           ),
           onPressed: _closeDialog,
@@ -261,11 +289,13 @@ class ProximityStatusBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool hasDanger = nearbyHotspots.isNotEmpty;
     final NearbyHotspot? closest = hasDanger ? nearbyHotspots.first : null;
+    final Color bannerColor =
+        hasDanger ? const Color(0xFFC81E1E) : const Color(0xFF047857);
 
     return Material(
       elevation: 3,
       borderRadius: BorderRadius.circular(20),
-      color: hasDanger ? Colors.red.shade700 : Colors.green.shade700,
+      color: bannerColor,
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: hasDanger ? onTapNearest : null,

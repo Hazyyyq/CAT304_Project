@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -12,10 +12,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../Components/dev_user_switcher.dart';
 import '../Components/hotspot_detail_sheet.dart';
+import '../Components/launch_splash_gate.dart';
+import '../Components/map_legend_drawer.dart';
 import '../Components/map_overlay_layer.dart';
 import '../Components/map_tile_layer.dart';
 import '../Components/proximity_alert_dialog.dart';
 import '../Models/police_station.dart';
+import '../Services/alert_sound_native.dart'
+    if (dart.library.js_interop) '../Services/alert_sound_web.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
@@ -145,12 +149,11 @@ class PoliceStationMapMarker extends StatelessWidget {
                 color: isHighlighted ? borderAccent : Colors.white,
                 width: isHighlighted ? 2.5 : 2.0,
               ),
-              boxShadow: [
+              boxShadow: const [
                 BoxShadow(
-                  color: (isHighlighted ? highlightColor : stationNavy)
-                      .withValues(alpha: 0.42),
-                  blurRadius: isHighlighted ? 10 : 6,
-                  spreadRadius: isHighlighted ? 2 : 1,
+                  color: Colors.black26,
+                  blurRadius: 4,
+                  offset: Offset(0, 2),
                 ),
               ],
             ),
@@ -232,6 +235,7 @@ Future<void> showPoliceStationDetailSheet(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (sheetContext) {
+      final sheetTheme = Theme.of(sheetContext);
       final statusColors = XRempitStatusColors.of(sheetContext);
       return SafeArea(
         child: Padding(
@@ -271,12 +275,12 @@ Future<void> showPoliceStationDetailSheet(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'PENANG POLICE STATION',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF1E3A8A),
+                            color: sheetTheme.colorScheme.secondary,
                             letterSpacing: 0.5,
                           ),
                         ),
@@ -310,9 +314,9 @@ Future<void> showPoliceStationDetailSheet(
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.badge_outlined,
-                      color: Color(0xFF1E3A8A),
+                      color: sheetTheme.colorScheme.secondary,
                       size: 22,
                     ),
                     const SizedBox(width: 10),
@@ -387,7 +391,8 @@ class HeatmapScreen extends StatefulWidget {
   State<HeatmapScreen> createState() => _HeatmapScreenState();
 }
 
-class _HeatmapScreenState extends State<HeatmapScreen> {
+class _HeatmapScreenState extends State<HeatmapScreen>
+    with WidgetsBindingObserver {
   static const LatLng _defaultCenter = LatLng(5.3542, 100.3008);
 
   final MapController _mapController = MapController();
@@ -406,6 +411,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   bool _isSimulationMode = false;
   bool _isLocating = true;
   bool _isAlertDialogOpen = false;
+  bool _isAppInForeground = true;
   String? selectedReportId;
 
   String? _lastAutoRoutedNewestDocId;
@@ -418,11 +424,15 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   SuggestedDispatchRoute? _civilianStationRoute;
   int _civilianRouteReqId = 0;
+  LatLng? _lastCivilianRouteOrigin;
+  QuerySnapshot? _lastReportsSnapshot;
+  List<({String docId, Map<String, dynamic> data})> _cachedReportEntries =
+      const [];
+  bool _listeningForSplash = false;
 
   bool get _canSimulateGps =>
-      kDebugMode &&
-      (widget.enableSimulateGps ??
-          DevUserSwitcherOverlay.isSimulateGpsEnabled(context));
+      widget.enableSimulateGps ??
+      DevUserSwitcherOverlay.isSimulateGpsEnabled(context);
 
   void _configureStreams() {
     _prioritySubscription?.cancel();
@@ -446,6 +456,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
           : firestoreDb
               .collection('reports')
               .where('assignedOfficerUid', isEqualTo: uid)
+              .limit(60)
               .snapshots();
       if (uid.isNotEmpty) {
         _prioritySubscription =
@@ -460,6 +471,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       _reportsStream = firestoreDb
           .collection('reports')
           .where('Status', whereIn: const ['Pending', 'In Progress'])
+          .limit(60)
           .snapshots();
     }
   }
@@ -484,10 +496,23 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     });
   }
 
+  void _handleSplashComplete() {
+    if (LaunchSplashGate.isComplete.value && mounted) {
+      LaunchSplashGate.isComplete.removeListener(_handleSplashComplete);
+      _listeningForSplash = false;
+      setState(() {});
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _routeService = widget.routeService ?? RouteSuggestionService();
+    if (!LaunchSplashGate.isComplete.value) {
+      _listeningForSplash = true;
+      LaunchSplashGate.isComplete.addListener(_handleSplashComplete);
+    }
     if (!widget.isPoliceView) {
       _seedImmediateCivilianRoute(_currentUserLocation);
       unawaited(_refreshCivilianRoute(_currentUserLocation));
@@ -526,7 +551,16 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppInForeground = state == AppLifecycleState.resumed;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_listeningForSplash) {
+      LaunchSplashGate.isComplete.removeListener(_handleSplashComplete);
+    }
     _prioritySubscription?.cancel();
     _positionSubscription?.cancel();
     _mapController.dispose();
@@ -571,9 +605,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     if (!hasValidInitialPos) return;
 
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(requestAlertNotificationPermission());
+    }
+
     final Stream<Position>? stream =
         await ProximityAlertService.getContinuousLocationStream(
-      distanceFilterMeters: 25,
+      distanceFilterMeters: kIsWeb ? 100 : 35,
     );
     if (stream != null && mounted) {
       _positionSubscription = stream.listen(
@@ -583,8 +621,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               !isValidMapLatLng(pos.latitude, pos.longitude)) {
             return;
           }
+          final nextPoint = LatLng(pos.latitude, pos.longitude);
           setState(() {
-            final nextPoint = LatLng(pos.latitude, pos.longitude);
             if (pos.heading.isFinite && pos.heading > 0) {
               _userHeadingDegrees = pos.heading;
             } else if (nextPoint != _currentUserLocation) {
@@ -594,6 +632,19 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             _currentUserLocation = nextPoint;
             _hasLiveGpsFix = true;
           });
+          if (!_isAppInForeground) {
+            final entries = widget.isPoliceView
+                ? filterPoliceMapEntries(
+                    _cachedReportEntries,
+                    prioritizedDocId: _prioritizedReportId,
+                  )
+                : _cachedReportEntries;
+            final nearby = _proximityService.findHotspotsFromEntries(
+              userLocation: nextPoint,
+              entries: entries,
+            );
+            _evaluateProximityAlerts(nearby);
+          }
           if (!widget.isPoliceView) {
             unawaited(_refreshCivilianRoute(_currentUserLocation));
           } else if (_routedDestination != null && _routedDocId != null) {
@@ -614,8 +665,12 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   Future<void> _centerOnUser({double zoom = 11.5}) async {
-    if (_isSimulationMode) {
-      _mapController.move(_currentUserLocation, zoom);
+    _mapController.move(_currentUserLocation, zoom);
+    if (_isSimulationMode || _isLocating) {
+      return;
+    }
+
+    if (_hasLiveGpsFix && _positionSubscription != null) {
       return;
     }
 
@@ -623,9 +678,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     final Position? pos = await getCurrentLocation();
     if (!mounted) return;
 
+    final bool gotValidPos =
+        pos != null && isValidMapLatLng(pos.latitude, pos.longitude);
     setState(() {
       _isLocating = false;
-      if (pos != null && isValidMapLatLng(pos.latitude, pos.longitude)) {
+      if (gotValidPos) {
         _currentUserLocation = LatLng(pos.latitude, pos.longitude);
         if (pos.heading.isFinite && pos.heading > 0) {
           _userHeadingDegrees = pos.heading;
@@ -633,21 +690,21 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         _hasLiveGpsFix = true;
       }
     });
-    if (!widget.isPoliceView) {
-      unawaited(_refreshCivilianRoute(_currentUserLocation));
-    } else if (_routedDestination != null && _routedDocId != null) {
-      unawaited(
-        _refreshOfficerToCaseRoute(
-          officerLocation: _currentUserLocation,
-          destination: _routedDestination!,
-          docId: _routedDocId!,
-        ),
-      );
-    }
 
-    _mapController.move(_currentUserLocation, zoom);
-
-    if (pos == null && !_hasLiveGpsFix) {
+    if (gotValidPos) {
+      _mapController.move(_currentUserLocation, zoom);
+      if (!widget.isPoliceView) {
+        unawaited(_refreshCivilianRoute(_currentUserLocation));
+      } else if (_routedDestination != null && _routedDocId != null) {
+        unawaited(
+          _refreshOfficerToCaseRoute(
+            officerLocation: _currentUserLocation,
+            destination: _routedDestination!,
+            docId: _routedDocId!,
+          ),
+        );
+      }
+    } else if (!_hasLiveGpsFix) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -685,8 +742,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   void _zoomBy(double delta) {
     final camera = _mapController.camera;
     _mapController.move(
-      camera.center,
-      (camera.zoom + delta).clamp(5.0, 18.5),
+      _currentUserLocation,
+      (camera.zoom + delta).clamp(kXRempitMinZoom, kXRempitMaxZoom),
     );
   }
 
@@ -711,6 +768,16 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         !isValidMapLatLng(origin.latitude, origin.longitude)) {
       return;
     }
+    if (_lastCivilianRouteOrigin != null &&
+        _civilianStationRoute != null &&
+        !_civilianStationRoute!.isFallbackDirectLine) {
+      final movedKm = ProximityAlertService.calculateHaversineDistanceKm(
+        _lastCivilianRouteOrigin!,
+        origin,
+      );
+      if (movedKm < 0.2) return;
+    }
+    _lastCivilianRouteOrigin = origin;
     final reqId = ++_civilianRouteReqId;
     if (mounted) {
       setState(() => _seedImmediateCivilianRoute(origin));
@@ -836,9 +903,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     if (prioritizedEntry != null) {
       if (_lastAutoRoutedNewestDocId == prioritizedEntry.docId) return;
 
+      final rawGeo = prioritizedEntry.data['GeoPoint'];
+      if (rawGeo is! GeoPoint ||
+          !isValidMapLatLng(rawGeo.latitude, rawGeo.longitude)) {
+        return;
+      }
       _lastAutoRoutedNewestDocId = prioritizedEntry.docId;
-      final geo = prioritizedEntry.data['GeoPoint'] as GeoPoint;
-      final destination = LatLng(geo.latitude, geo.longitude);
+      final destination = LatLng(rawGeo.latitude, rawGeo.longitude);
       final label =
           (prioritizedEntry.data['ID'] ?? prioritizedEntry.docId).toString();
 
@@ -876,14 +947,32 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
   }
 
   void _evaluateProximityAlerts(List<NearbyHotspot> nearbyHotspots) {
-    if (_isAlertDialogOpen || nearbyHotspots.isEmpty) return;
+    if (_isAlertDialogOpen ||
+        nearbyHotspots.isEmpty ||
+        !LaunchSplashGate.isComplete.value) {
+      return;
+    }
 
     final List<NearbyHotspot> unalerted =
         _proximityService.extractUnalertedHotspots(nearbyHotspots);
     if (unalerted.isEmpty) return;
 
-    _isAlertDialogOpen = true;
     final NearbyHotspot closest = unalerted.first;
+
+    if (!_isAppInForeground) {
+      final extraCount = unalerted.length - 1;
+      final extraText = extraCount > 0 ? ' (+$extraCount more nearby)' : '';
+      unawaited(
+        showBackgroundProximityAlert(
+          title: 'Proximity Safety Alert: ${closest.type}',
+          body:
+              '${closest.distanceKm.toStringAsFixed(2)} KM away (#${closest.reportId})$extraText',
+        ),
+      );
+      return;
+    }
+
+    _isAlertDialogOpen = true;
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) {
@@ -900,28 +989,6 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         _isAlertDialogOpen = false;
       }
     });
-  }
-
-  Widget _buildLegendDot(Color color, String label, ThemeData theme) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-      ],
-    );
   }
 
   @override
@@ -950,17 +1017,21 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final docs = snapshot.data?.docs ?? const [];
-          final entries = docs
-              .map(
-                (doc) => (
-                  docId: doc.id,
-                  data:
-                      doc.data() as Map<String, dynamic>? ?? <String, dynamic>{},
-                ),
-              )
-              .toList();
-          return _buildMapBody(context, entries);
+          final snapData = snapshot.data;
+          if (!identical(snapData, _lastReportsSnapshot)) {
+            _lastReportsSnapshot = snapData;
+            final docs = snapData?.docs ?? const [];
+            _cachedReportEntries = docs
+                .map(
+                  (doc) => (
+                    docId: doc.id,
+                    data: doc.data() as Map<String, dynamic>? ??
+                        <String, dynamic>{},
+                  ),
+                )
+                .toList(growable: false);
+          }
+          return _buildMapBody(context, _cachedReportEntries);
         },
       ),
     );
@@ -1023,13 +1094,10 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
           options: MapOptions(
             initialCenter: _currentUserLocation,
             initialZoom: 11.5,
-            minZoom: 4.0,
-            maxZoom: 18.5,
+            minZoom: kXRempitMinZoom,
+            maxZoom: kXRempitMaxZoom,
             cameraConstraint: CameraConstraint.containCenter(
-              bounds: LatLngBounds(
-                const LatLng(-80.0, -180.0),
-                const LatLng(80.0, 180.0),
-              ),
+              bounds: kMalaysiaMapBounds,
             ),
             onTap: (tapPosition, tappedPoint) {
               if (!_canSimulateGps || !_isSimulationMode) return;
@@ -1148,13 +1216,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                             reportId: reportLabel,
                             type: type,
                             details: (data['Details'] ?? '').toString(),
-                            locationName: (data['Location']
-                                        ?.toString()
-                                        .trim()
-                                        .isNotEmpty ==
-                                    true)
-                                ? data['Location'].toString()
-                                : 'Pinned Hotspot',
+                            locationName:
+                                (data['Location'] ?? '').toString().trim(),
                             status: status,
                             coordinates: point,
                             distanceKm: distKm,
@@ -1174,11 +1237,11 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                                 color: Colors.white,
                                 width: 2.0,
                               ),
-                              boxShadow: [
+                              boxShadow: const [
                                 BoxShadow(
-                                  color: markerColor.withValues(alpha: 0.45),
-                                  blurRadius: 8,
-                                  spreadRadius: 2,
+                                  color: Colors.black26,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2),
                                 ),
                               ],
                             ),
@@ -1334,10 +1397,10 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                               children: [
                                 Text(
                                   'Suggested Police Route · #$_routedReportLabel',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
-                                    color: kPoliceDispatchRouteColor,
+                                    color: theme.colorScheme.primary,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -1527,57 +1590,39 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
               Positioned(
                 bottom: 14,
                 left: 12,
-                child: Material(
-                  elevation: 2,
-                  borderRadius: BorderRadius.circular(14),
-                  color: theme.colorScheme.surface.withValues(alpha: 0.94),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: statusColors.cardBorder),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      children: [
-                        _buildLegendDot(
-                          HotspotDetailSheet.colorForType('Illegal Racing'),
-                          'Racing',
-                          theme,
-                        ),
-                        _buildLegendDot(
-                          HotspotDetailSheet.colorForType('Accident'),
-                          'Accident',
-                          theme,
-                        ),
-                        _buildLegendDot(
-                          HotspotDetailSheet.colorForType('Gathering'),
-                          'Gathering',
-                          theme,
-                        ),
-                        _buildLegendDot(
-                          HotspotDetailSheet.colorForType('Other'),
-                          'Other',
-                          theme,
-                        ),
-                        _buildLegendDot(
-                          const Color(0xFF1E3A8A),
-                          'Police Station',
-                          theme,
-                        ),
-                        _buildLegendDot(
-                          activeRouteColor,
-                          widget.isPoliceView
-                              ? 'Police Route'
-                              : 'Nearest Station',
-                          theme,
-                        ),
-                      ],
-                    ),
+                right: 68,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: MapLegendDrawer(
+                    items: [
+                      MapLegendItem(
+                        color:
+                            HotspotDetailSheet.colorForType('Illegal Racing'),
+                        label: 'Racing',
+                      ),
+                      MapLegendItem(
+                        color: HotspotDetailSheet.colorForType('Accident'),
+                        label: 'Accident',
+                      ),
+                      MapLegendItem(
+                        color: HotspotDetailSheet.colorForType('Gathering'),
+                        label: 'Gathering',
+                      ),
+                      MapLegendItem(
+                        color: HotspotDetailSheet.colorForType('Other'),
+                        label: 'Other',
+                      ),
+                      const MapLegendItem(
+                        color: Color(0xFF1E3A8A),
+                        label: 'Police Station',
+                      ),
+                      MapLegendItem(
+                        color: activeRouteColor,
+                        label: widget.isPoliceView
+                            ? 'Police Route'
+                            : 'Nearest Station',
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1588,7 +1633,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FloatingActionButton.small(
-                      heroTag: 'zoom_in_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: theme.colorScheme.onSurface,
                       onPressed: () => _zoomBy(1.0),
@@ -1596,7 +1641,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                     ),
                     const SizedBox(height: 6),
                     FloatingActionButton.small(
-                      heroTag: 'zoom_out_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: theme.colorScheme.onSurface,
                       onPressed: () => _zoomBy(-1.0),
@@ -1604,7 +1649,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                     ),
                     const SizedBox(height: 8),
                     FloatingActionButton.small(
-                      heroTag: 'recenter_user_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: statusColors.radarAccent,
                       onPressed: _isLocating ? null : () => _centerOnUser(),

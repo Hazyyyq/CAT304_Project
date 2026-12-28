@@ -18,6 +18,7 @@ import 'package:xrempit/Components/button_mng.dart';
 import 'package:xrempit/Components/comment_message_tile.dart';
 import 'package:xrempit/Components/hotspot_detail_sheet.dart';
 import 'package:xrempit/Components/dev_user_switcher.dart';
+import 'package:xrempit/Components/launch_splash_gate.dart';
 import 'package:xrempit/Components/map_overlay_layer.dart';
 import 'package:xrempit/Components/map_tile_layer.dart';
 import 'package:xrempit/Components/profile_block.dart';
@@ -107,6 +108,31 @@ void main() {
     expect(find.text('Illegal Racing'), findsOneWidget);
     expect(find.text('PENDING'), findsOneWidget);
     expect(find.text('Late night street racing'), findsOneWidget);
+    expect(find.text('Comments'), findsOneWidget);
+    expect(find.text('Updates & Comments'), findsNothing);
+    expect(find.text('Google Maps'), findsNothing);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ReportBlock(
+            reportId: 'ILL0002',
+            title: 'Illegal Racing',
+            description: '',
+            date: '2026-12-03',
+            status: 'Pending',
+            location: '',
+            time: '00:00:00',
+            type: 'Illegal Racing',
+            geoPoint: GeoPoint(5.3542, 100.3008),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('N/A'), findsOneWidget);
+    expect(find.text('GPS pin recorded'), findsNothing);
+    expect(find.text('Google Maps'), findsOneWidget);
   });
 
   testWidgets('ButtonMng disables tap and shows spinner when isLoading',
@@ -187,10 +213,15 @@ void main() {
 
     expect(light.brightness, Brightness.light);
     expect(dark.brightness, Brightness.dark);
-    expect(light.colorScheme.primary, const Color(0xFFDC2626));
-    expect(dark.colorScheme.primary, const Color(0xFFEF4444));
-    expect(light.extension<XRempitStatusColors>(), isNotNull);
-    expect(dark.extension<XRempitStatusColors>(), isNotNull);
+    expect(light.colorScheme.primary, const Color(0xFFC81E1E));
+    expect(dark.colorScheme.primary, const Color(0xFFE03131));
+    expect(light.scaffoldBackgroundColor, isNot(light.colorScheme.surface));
+    expect(dark.scaffoldBackgroundColor, isNot(dark.colorScheme.surface));
+
+    final lightExt = light.extension<XRempitStatusColors>()!;
+    final darkExt = dark.extension<XRempitStatusColors>()!;
+    expect(lightExt.inputFill, isNot(lightExt.cardBorder));
+    expect(darkExt.inputFill, isNot(darkExt.cardBorder));
     expect(appThemeMode.value, ThemeMode.system);
 
     late XRempitStatusColors fallbackColors;
@@ -204,8 +235,8 @@ void main() {
         ),
       ),
     );
-    expect(fallbackColors.unresolved, const Color(0xFFEA580C));
-    expect(fallbackColors.solved, const Color(0xFF059669));
+    expect(fallbackColors.unresolved, const Color(0xFFC81E1E));
+    expect(fallbackColors.solved, const Color(0xFF047857));
   });
 
   testWidgets('StatusPill renders IN PROGRESS, RESOLVED, and UNRESOLVED labels',
@@ -462,7 +493,15 @@ void main() {
       ),
     );
 
-    expect(find.text('Active (<24h) (1)'), findsOneWidget);
+    expect(find.text('Current Active (1)'), findsOneWidget);
+    expect(find.text('Legend'), findsOneWidget);
+    expect(find.text('Racing'), findsOneWidget);
+    await tester.tap(find.text('Legend'));
+    await tester.pumpAndSettle();
+    expect(find.text('Racing'), findsNothing);
+    await tester.tap(find.text('Legend'));
+    await tester.pumpAndSettle();
+    expect(find.text('Racing'), findsOneWidget);
     expect(find.byIcon(Icons.two_wheeler), findsNothing);
     expect(
       find.byIcon(HotspotDetailSheet.iconForType('Illegal Racing')),
@@ -1601,29 +1640,37 @@ void main() {
     expect(find.text('Unable to load image preview.'), findsOneWidget);
   });
 
-  test('ReportMediaService parses media refs and decodes data URIs', () {
+  test('ReportMediaService decodes data URIs and builds Firebase Storage paths',
+      () {
     const samplePngDataUri =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=';
 
-    expect(ReportMediaService.isMediaRef('report_media:abc123'), isTrue);
-    expect(ReportMediaService.isMediaRef('https://example.com/a.jpg'), isFalse);
-    expect(
-      ReportMediaService.extractMediaDocId(' report_media:abc123 '),
-      'abc123',
-    );
-    expect(ReportMediaService.extractMediaDocId('report_media:'), isNull);
     expect(ReportMediaService.decodeDataImage(samplePngDataUri), isNotNull);
     expect(
-      ReportImagePreview.isOffloadedMediaRef('report_media:abc123'),
-      isTrue,
+      ReportMediaService.extractMimeTypeFromDataUrl(samplePngDataUri),
+      'image/png',
     );
     expect(
-      ReportImagePreview.isOffloadedMediaRef('evidence:ev123'),
-      isTrue,
+      ReportMediaService.buildStoragePath(
+        reportId: 'ILL0036',
+        kind: 'original',
+        mimeType: 'image/jpeg',
+        timestampMs: 1700000000000,
+      ),
+      'reports/ILL0036/original_1700000000000.jpg',
     );
     expect(
-      ReportImagePreview.isOffloadedMediaRef('https://example.com/a.jpg'),
-      isFalse,
+      ReportMediaService.buildStoragePath(
+        reportId: 'ILL0036',
+        kind: 'scanned',
+        mimeType: 'image/png',
+        timestampMs: 1700000000001,
+      ),
+      'reports/ILL0036/scanned_1700000000001.png',
+    );
+    expect(
+      ReportImagePreview.isValidHttpUrl('https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg'),
+      isTrue,
     );
   });
 
@@ -1679,10 +1726,15 @@ void main() {
     expect(find.text('Live Queue'), findsOneWidget);
     expect(find.text('HQ Map'), findsOneWidget);
     expect(find.text('Record Archive'), findsOneWidget);
+    expect(find.text('Analytics'), findsOneWidget);
+    expect(find.text('Current Active (2)'), findsOneWidget);
+    expect(find.text('Comments'), findsNothing);
 
-    final mapTabCenterX = tester.getCenter(find.text('HQ Map')).dx;
-    expect(mapTabCenterX, greaterThan(450));
-    expect(mapTabCenterX, lessThan(574));
+    final tabsMidX = (tester.getCenter(find.text('Live Queue')).dx +
+            tester.getCenter(find.text('Analytics')).dx) /
+        2;
+    expect(tabsMidX, greaterThan(450));
+    expect(tabsMidX, lessThan(574));
 
     expect(find.byType(ReportImagePreview), findsOneWidget);
     final previewCenter = tester.getCenter(find.byType(ReportImagePreview));
@@ -1911,7 +1963,62 @@ void main() {
     expect(resolvedFlag, isTrue);
   });
 
-  test('AiDetectionService detects image MIME type and ReportMediaService keeps compact data URLs inline',
+  testWidgets(
+      'devModeEnabled toggles DevUserSwitcherOverlay and Simulate GPS on and off dynamically',
+      (WidgetTester tester) async {
+    devModeEnabled.value = false;
+    addTearDown(() => devModeEnabled.value = false);
+
+    final navKey = GlobalKey<NavigatorState>();
+    bool? simFlag;
+    bool? availableFlag;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ValueListenableBuilder<bool>(
+          valueListenable: devModeEnabled,
+          builder: (context, isOn, _) {
+            return DevUserSwitcherOverlay(
+              enabled: isOn,
+              simulateGpsEnabled: isOn,
+              devModeAvailable: true,
+              navigatorKey: navKey,
+              initialPresets: defaultDevUserPresets,
+              currentEmailOverride: 'admin@gmail.com',
+              child: Builder(
+                builder: (innerContext) {
+                  availableFlag =
+                      DevUserSwitcherOverlay.isDevModeAvailable(innerContext);
+                  simFlag =
+                      DevUserSwitcherOverlay.isSimulateGpsEnabled(innerContext);
+                  return const Scaffold(body: Text('BODY'));
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(availableFlag, isTrue);
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+
+    devModeEnabled.value = true;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isTrue);
+    expect(find.text('DEV'), findsOneWidget);
+
+    devModeEnabled.value = false;
+    await tester.pumpAndSettle();
+
+    expect(simFlag, isFalse);
+    expect(find.text('DEV'), findsNothing);
+  });
+
+  test('AiDetectionService detects image MIME type and ReportMediaService uploads to Storage',
       () async {
     final pngBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
@@ -1924,10 +2031,167 @@ void main() {
     expect(pngDataUrl, startsWith('data:image/png;base64,'));
     expect(jpgDataUrl, startsWith('data:image/jpeg;base64,'));
 
-    final storedInline = await ReportMediaService().storeImageDataUrl(
+    String? uploadedPath;
+    String? uploadedMime;
+    final mediaService = ReportMediaService(
+      uploader: (bytes, {required path, required contentType}) async {
+        uploadedPath = path;
+        uploadedMime = contentType;
+        return 'https://firebasestorage.googleapis.com/v0/b/cat304/o/test.png';
+      },
+    );
+
+    final downloadUrl = await mediaService.storeImageDataUrl(
       pngDataUrl,
       reportId: 'ILL0036',
+      kind: 'scanned',
     );
-    expect(storedInline, pngDataUrl);
+    expect(
+      downloadUrl,
+      'https://firebasestorage.googleapis.com/v0/b/cat304/o/test.png',
+    );
+    expect(uploadedPath, startsWith('reports/ILL0036/scanned_'));
+    expect(uploadedPath, endsWith('.png'));
+    expect(uploadedMime, 'image/png');
+  });
+
+  testWidgets(
+      'LaunchSplashGate plays once with app_icon.png, matches dark theme, finishes cleanly, and does not replay on rebuild',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: ThemeMode.dark,
+        home: const LaunchSplashGate(
+          child: Scaffold(body: Center(child: Text('HOME_READY'))),
+        ),
+      ),
+    );
+
+    // Allow post-frame precache callback to start the 1800ms animation
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Logo & tagline visible during launch while child mounts underneath
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Road Safety Reporting & Dispatch'), findsOneWidget);
+    expect(find.text('HOME_READY'), findsOneWidget);
+
+    final splashBg = tester.widget<ColoredBox>(
+      find.descendant(
+        of: find.byType(LaunchSplashGate),
+        matching: find.byType(ColoredBox),
+      ).first,
+    );
+    expect(splashBg.color, AppTheme.dark().scaffoldBackgroundColor);
+
+    // Finish the 1800ms launch animation
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pump();
+
+    expect(find.text('Road Safety Reporting & Dispatch'), findsNothing);
+    expect(find.text('HOME_READY'), findsOneWidget);
+
+    // Rebuilding with Light theme must NOT replay the launch splash
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: ThemeMode.light,
+        home: const LaunchSplashGate(
+          child: Scaffold(body: Center(child: Text('HOME_READY'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Road Safety Reporting & Dispatch'), findsNothing);
+    expect(find.text('HOME_READY'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'HotspotDetailSheet puts case ID beside title, shows N/A without lat/lng, and hides Google Maps for (0,0)',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: HotspotDetailSheet(
+            reportId: 'GAT0038',
+            type: 'Gathering',
+            details: 'Loud exhausts',
+            locationName: '',
+            status: 'In Progress',
+            coordinates: LatLng(0, 0),
+            distanceKm: 0.5,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('GAT0038'), findsOneWidget);
+    expect(find.text('N/A'), findsOneWidget);
+    expect(find.textContaining('Pinned Hotspot'), findsNothing);
+    expect(find.textContaining('#GAT0038'), findsNothing);
+    expect(find.text('Google Maps'), findsNothing);
+    expect(
+      tester.getCenter(find.text('GAT0038')).dy,
+      closeTo(tester.getCenter(find.text('Gathering')).dy, 6.0),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: HotspotDetailSheet(
+            reportId: 'GAT0039',
+            type: 'Gathering',
+            details: '',
+            locationName: 'USM Main Gate',
+            status: 'Pending',
+            coordinates: LatLng(5.3542, 100.3008),
+            distanceKm: 1.2,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('USM Main Gate'), findsOneWidget);
+    expect(find.textContaining('5.3542'), findsNothing);
+    expect(find.text('Google Maps'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ReportScreen requires a photo and active GPS location',
+      (WidgetTester tester) async {
+    expect(validateReportSubmission(imageBytes: null), isNotNull);
+    expect(validateReportSubmission(imageBytes: Uint8List(0)), isNotNull);
+    expect(
+      validateReportSubmission(imageBytes: Uint8List.fromList([1, 2, 3])),
+      isNull,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ReportScreen(
+          currentUserIdOverride: 'uid-test',
+          locationFetcher: () async => null,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Missing photo must be blocked with Photo Required dialog
+    await tester.ensureVisible(find.text('Submit Report'));
+    await tester.tap(find.text('Submit Report'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo Required'), findsOneWidget);
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

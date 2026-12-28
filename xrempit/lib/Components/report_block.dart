@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../Pages/comment_screen.dart';
+import '../Police/police_triage_utils.dart';
 import '../Theme/app_theme.dart';
 import 'report_image_preview.dart';
 import 'status_pill.dart';
@@ -15,6 +17,7 @@ class ReportBlock extends StatelessWidget {
   final String time;
   final String type;
   final String imageUrl;
+  final GeoPoint? geoPoint;
 
   const ReportBlock({
     super.key,
@@ -27,7 +30,24 @@ class ReportBlock extends StatelessWidget {
     required this.time,
     required this.type,
     this.imageUrl = '',
+    this.geoPoint,
   });
+
+  Future<void> _openGoogleMaps(BuildContext context, GeoPoint point) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final launched = await openGoogleMapsForPoint(point);
+      if (!launched) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not open map.')),
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Error opening map: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +117,7 @@ class ReportBlock extends StatelessWidget {
             const SizedBox(width: 4),
             Expanded(
               child: Text(
-                location.trim().isEmpty ? 'GPS pin recorded' : location,
+                location.trim().isEmpty ? 'N/A' : location.trim(),
                 style: TextStyle(
                   fontSize: 13,
                   color: statusColors.mutedText,
@@ -160,39 +180,40 @@ class ReportBlock extends StatelessWidget {
               )
             else
               infoColumn,
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => CommentScreen(
-                        reportId: reportId,
-                        title: title,
-                        imageUrl: imageUrl,
-                        status: status,
-                        location: location,
-                        description: description,
-                        reportedAt: reportedAt,
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => CommentScreen(
+                          reportId: reportId,
+                          title: title,
+                          imageUrl: imageUrl,
+                          status: status,
+                          location: location,
+                          description: description,
+                          reportedAt: reportedAt,
+                        ),
                       ),
-                    ),
-                  );
-                },
-                icon: Icon(
-                  Icons.chat_bubble_outline,
-                  size: 18,
-                  color: theme.colorScheme.secondary,
+                    );
+                  },
+                  icon: const Icon(Icons.comment_outlined, size: 18),
+                  label: const Text('Comments'),
                 ),
-                label: Text(
-                  'Updates & Comments',
-                  style: TextStyle(
-                    color: theme.colorScheme.secondary,
-                    fontWeight: FontWeight.w600,
+                if (hasValidGeoPoint(geoPoint))
+                  OutlinedButton.icon(
+                    onPressed: () => _openGoogleMaps(context, geoPoint!),
+                    icon: const Icon(Icons.map_outlined, size: 18),
+                    label: const Text('Google Maps'),
                   ),
-                ),
-              ),
+              ],
             ),
           ],
         ),

@@ -3,7 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/dev_user_switcher.dart';
 import '../Components/profile_block.dart';
+import '../Components/smooth_motion.dart';
 import '../Models/user_role.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/firestore_service.dart';
@@ -17,6 +19,17 @@ class UserProfilesScreen extends StatefulWidget {
 }
 
 class _UserProfilesScreenState extends State<UserProfilesScreen> {
+  String? _cachedUid;
+  Stream<DocumentSnapshot>? _userStream;
+
+  Stream<DocumentSnapshot> _getUserStream(String uid) {
+    if (_cachedUid != uid || _userStream == null) {
+      _cachedUid = uid;
+      _userStream = firestoreDb.collection('users').doc(uid).snapshots();
+    }
+    return _userStream!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -33,7 +46,7 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
       body: user == null
           ? const Center(child: Text('Not signed in'))
           : StreamBuilder<DocumentSnapshot>(
-              stream: firestoreDb.collection('users').doc(user.uid).snapshots(),
+              stream: _getUserStream(user.uid),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -80,8 +93,9 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 560),
-                      child: Column(
-                        children: [
+                      child: SmoothEntrance(
+                        child: Column(
+                          children: [
                           CircleAvatar(
                             radius: 42,
                             backgroundColor:
@@ -130,20 +144,6 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                               isEditable: false,
                             ),
                           ],
-                          if (!isAdmin && !isPolice) ...[
-                            ProfileBlock(
-                              text: 'Course',
-                              detailsText: userInfo.course,
-                              typeDetails: 'course',
-                              isEditable: true,
-                            ),
-                            ProfileBlock(
-                              text: 'Emergency Contact',
-                              detailsText: userInfo.emergencyContact,
-                              typeDetails: 'emergency_contact',
-                              isEditable: true,
-                            ),
-                          ],
                           ProfileBlock(
                             text: 'Email',
                             detailsText: userInfo.email,
@@ -162,14 +162,15 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                             builder: (context, mode, _) {
                               final isDark = Theme.of(context).brightness ==
                                   Brightness.dark;
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.surface,
+                              return Material(
+                                color: theme.colorScheme.surface,
+                                shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
+                                  side: BorderSide(
                                     color: statusColors.cardBorder,
                                   ),
                                 ),
+                                clipBehavior: Clip.antiAlias,
                                 child: SwitchListTile(
                                   title: const Text(
                                     'Dark Mode',
@@ -190,6 +191,56 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                               );
                             },
                           ),
+                          if (isAdmin &&
+                              DevUserSwitcherOverlay.isDevModeAvailable(
+                                context,
+                              )) ...[
+                            const SizedBox(height: 10),
+                            ValueListenableBuilder<bool>(
+                              valueListenable: devModeEnabled,
+                              builder: (context, isDebugOn, _) {
+                                return Material(
+                                  color: theme.colorScheme.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: isDebugOn
+                                          ? statusColors.radarAccent
+                                          : statusColors.cardBorder,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: SwitchListTile(
+                                    secondary: Icon(
+                                      Icons.bug_report_outlined,
+                                      color: isDebugOn
+                                          ? statusColors.radarAccent
+                                          : statusColors.mutedText,
+                                    ),
+                                    title: const Text(
+                                      'Debug Mode',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      isDebugOn
+                                          ? 'User switcher & GPS simulation active'
+                                          : 'Enable user switcher & GPS simulation',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: statusColors.mutedText,
+                                      ),
+                                    ),
+                                    value: isDebugOn,
+                                    onChanged: (value) {
+                                      devModeEnabled.value = value;
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 24),
                           SizedBox(
                             width: double.infinity,
@@ -209,6 +260,7 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 );
               },

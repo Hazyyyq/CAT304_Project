@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../Components/button_mng.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/text_file_mng.dart';
 import '../Components/xrempit_logo.dart';
 import '../Models/user_role.dart';
@@ -42,12 +43,19 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   Future<void> regUser() async {
+    if (isLoading) return;
+    final String name = nameCtrl.text.trim();
     final String email = emailCtrl.text.trim();
     final String password = passCtrl.text.trim();
+    if (name.isEmpty || email.isEmpty || password.isEmpty) {
+      _showErrorDialog('Please fill in your name, email, and password.');
+      return;
+    }
+
     final Map<String, dynamic> profilePayload;
     try {
       profilePayload = buildSignupUserPayload(
-        name: nameCtrl.text,
+        name: name,
         email: email,
         isPoliceSignup: isPoliceSignup,
         badgeNumber: badgeCtrl.text,
@@ -61,6 +69,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
     setState(() => isLoading = true);
 
+    User? createdUser;
     try {
       if (passCtrl.text != confirmPassCtrl.text) {
         throw FirebaseAuthException(code: 'password-not-matched');
@@ -72,9 +81,12 @@ class _SignupScreenState extends State<SignupScreen> {
         password: password,
       );
 
-      final String uid = userCredential.user!.uid;
+      createdUser = userCredential.user;
+      if (createdUser == null) {
+        throw StateError('Failed to create user session.');
+      }
 
-      await firestoreDb.collection('users').doc(uid).set({
+      await firestoreDb.collection('users').doc(createdUser.uid).set({
         ...profilePayload,
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -98,6 +110,11 @@ class _SignupScreenState extends State<SignupScreen> {
       }
     } catch (e) {
       debugPrint('Signup Firestore error: $e');
+      if (createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() => isLoading = false);
       _showErrorDialog('Something went wrong: $e');
@@ -105,14 +122,15 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   void _showErrorDialog(String message) {
+    if (!mounted) return;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Registration Error'),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('OK'),
           ),
         ],
@@ -121,14 +139,15 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   void _showSuccessDialog() {
+    if (!mounted) return;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Account Created'),
         content: const Text('Your XRempit account is ready.'),
         actions: [
           ElevatedButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('OK'),
           ),
         ],
@@ -153,8 +172,9 @@ class _SignupScreenState extends State<SignupScreen> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: Card(
-              child: Padding(
+            child: SmoothEntrance(
+              child: Card(
+                child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -189,16 +209,32 @@ class _SignupScreenState extends State<SignupScreen> {
                       hintText: 'Confirm Password',
                       prefixIcon: Icons.lock_reset_outlined,
                     ),
-                    const SizedBox(height: 10),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Register as Police Officer'),
-                      value: isPoliceSignup,
-                      onChanged: isLoading
-                          ? null
-                          : (value) {
-                              setState(() => isPoliceSignup = value);
-                            },
+                    const SizedBox(height: 12),
+                    Material(
+                      color: statusColors.inputFill,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: statusColors.cardBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        title: const Text(
+                          'Register as Police Officer',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        value: isPoliceSignup,
+                        onChanged: isLoading
+                            ? null
+                            : (value) {
+                                setState(() => isPoliceSignup = value);
+                              },
+                      ),
                     ),
                     if (isPoliceSignup) ...[
                       const SizedBox(height: 8),
@@ -240,8 +276,16 @@ class _SignupScreenState extends State<SignupScreen> {
                           'Already a member?',
                           style: TextStyle(color: statusColors.mutedText),
                         ),
-                        GestureDetector(
-                          onTap: widget.onTap,
+                        TextButton(
+                          onPressed: widget.onTap,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           child: Text(
                             'Login now',
                             style: TextStyle(
@@ -258,6 +302,7 @@ class _SignupScreenState extends State<SignupScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

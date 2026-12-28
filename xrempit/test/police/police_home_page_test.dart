@@ -320,7 +320,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(activePriority, 'doc-progress');
-    expect(find.text('PRIORITIZED'), findsOneWidget);
+    expect(find.text('PRIORITIZED'), findsNothing);
     expect(find.text('Prioritized'), findsOneWidget);
     expect(find.text('Prioritize'), findsOneWidget);
     expect(
