@@ -189,25 +189,47 @@ Create a local file at `assets/dev/dev_users.local.json` (this file is gitignore
       "id": "civilian_1",
       "label": "Civilian 1",
       "roleLabel": "Civilian",
-      "email": "civilian1@example.com",
-      "password": "your-password"
+      "email": "test2@gmail.com",
+      "password": "test123"
     },
     {
-      "id": "police",
-      "label": "Police Officer",
+      "id": "civilian_2",
+      "label": "Civilian 2",
+      "roleLabel": "Civilian",
+      "email": "testemail@gmail.com",
+      "password": "test123"
+    },
+    {
+      "id": "police_1",
+      "label": "Police 1",
       "roleLabel": "Police",
-      "email": "police1@example.com",
-      "password": "your-password"
+      "email": "police1@gmail.com",
+      "password": "police123"
+    },
+    {
+      "id": "police_2",
+      "label": "Police 2",
+      "roleLabel": "Police",
+      "email": "police2@gmail.com",
+      "password": "police123"
+    },
+    {
+      "id": "police_3",
+      "label": "Police 3",
+      "roleLabel": "Police",
+      "email": "police3@gmail.com",
+      "password": "police123"
     },
     {
       "id": "admin",
       "label": "Admin HQ",
       "roleLabel": "Admin",
-      "email": "admin@example.com",
-      "password": "your-password"
+      "email": "admin@gmail.com",
+      "password": "admin123"
     }
   ]
 }
+
 ```
 Restart `flutter run` after creating or editing this file so Flutter bundles the local asset in debug mode.
 
