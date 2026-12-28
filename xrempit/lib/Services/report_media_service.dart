@@ -3,12 +3,6 @@ import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
 
-// Legacy Firestore fallback imports (commented out after moving to Firebase Storage):
-// import 'dart:ui' as ui;
-// import 'package:cloud_firestore/cloud_firestore.dart';
-// import 'evidence_upload_service.dart';
-// import 'firestore_service.dart';
-
 typedef StorageBytesUploader = Future<String> Function(
   Uint8List bytes, {
   required String path,
@@ -194,35 +188,4 @@ class ReportMediaService {
       return null;
     }
   }
-
-  /* Legacy Firestore report_media fallback (uncomment to revert if needed):
-  static const String refPrefix = 'report_media:';
-  static const int inlineMaxDataUrlLength = 750000;
-  static const int inlineDualImageMaxBytes = 240000;
-  static const int inlineDualImageMaxDataUrlLength = 380000;
-
-  static bool isMediaRef(String raw) => raw.trim().startsWith(refPrefix);
-
-  static String? extractMediaDocId(String raw) {
-    final trimmed = raw.trim();
-    if (!trimmed.startsWith(refPrefix)) return null;
-    final id = trimmed.substring(refPrefix.length).trim();
-    return id.isEmpty ? null : id;
-  }
-
-  Future<Uint8List?> loadMediaBytes(String rawRef) async {
-    final trimmed = rawRef.trim();
-    if (trimmed.isEmpty) return null;
-    final cached = _memoryCache[trimmed];
-    if (cached != null) return cached;
-    final mediaId = extractMediaDocId(trimmed);
-    if (mediaId == null) return null;
-    final snap = await firestoreDb.collection('report_media').doc(mediaId).get();
-    if (!snap.exists) return null;
-    final dataUrl = snap.data()?['dataUrl']?.toString() ?? '';
-    final bytes = decodeDataImage(dataUrl);
-    if (bytes != null && bytes.isNotEmpty) _cacheBytes(trimmed, bytes);
-    return bytes;
-  }
-  */
 }

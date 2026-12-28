@@ -31,13 +31,6 @@ class ReportImagePreview extends StatefulWidget {
   static Uint8List? tryDecodeDataImage(String raw) =>
       ReportMediaService.decodeDataImage(raw);
 
-  // Legacy offloaded Firestore ref check (commented out after moving to Firebase Storage):
-  // static bool isOffloadedMediaRef(String raw) {
-  //   final trimmed = raw.trim();
-  //   return ReportMediaService.isMediaRef(trimmed) ||
-  //       trimmed.startsWith(FirestoreEvidenceStore.refPrefix);
-  // }
-
   @override
   State<ReportImagePreview> createState() => _ReportImagePreviewState();
 }

@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../Pages/login_screen.dart';
 import '../Pages/signup_screen.dart';
-//import 'package:xrempit/main.dart';
-
-
 
 class LogOrRegScreen extends StatefulWidget {
 

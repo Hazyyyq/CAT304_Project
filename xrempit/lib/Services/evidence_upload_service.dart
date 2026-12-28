@@ -2,11 +2,6 @@ import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
 
-// Legacy Firestore evidence imports (commented out after moving to Firebase Storage):
-// import 'dart:convert';
-// import 'package:cloud_firestore/cloud_firestore.dart';
-// import 'firestore_service.dart';
-
 class EvidenceItem {
   final String name;
   final Uint8List bytes;
@@ -76,46 +71,6 @@ class FirebaseStorageEvidenceStore implements EvidenceStorageStore {
     }
   }
 }
-
-/* Legacy Firestore police_evidence store (uncomment to revert if needed):
-class FirestoreEvidenceStore implements EvidenceStorageStore {
-  static const String refPrefix = 'evidence:';
-
-  @override
-  Future<String> saveEvidence({
-    required String reportDocId,
-    required EvidenceItem item,
-  }) async {
-    final doc = firestoreDb.collection('police_evidence').doc();
-    await doc.set({
-      'reportDocId': reportDocId,
-      'fileName': item.name.trim(),
-      'mimeType': item.mimeType,
-      'base64Data': base64Encode(item.bytes),
-      'uploadedAt': FieldValue.serverTimestamp(),
-    });
-    return '$refPrefix${doc.id}';
-  }
-
-  @override
-  Future<Uint8List?> loadEvidenceBytes(String evidenceRef) async {
-    final trimmed = evidenceRef.trim();
-    if (!trimmed.startsWith(refPrefix)) return null;
-    final docId = trimmed.substring(refPrefix.length);
-    if (docId.isEmpty) return null;
-    final snapshot =
-        await firestoreDb.collection('police_evidence').doc(docId).get();
-    if (!snapshot.exists) return null;
-    final raw = snapshot.data()?['base64Data']?.toString();
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return base64Decode(raw);
-    } catch (_) {
-      return null;
-    }
-  }
-}
-*/
 
 class EvidenceUploadService {
   static const int maxImageBytes = 5 * 1024 * 1024;
