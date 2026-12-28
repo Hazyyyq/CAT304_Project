@@ -22,6 +22,9 @@ class ProximityAlertDialog extends StatefulWidget {
     required List<NearbyHotspot> newlyEnteredHotspots,
     required VoidCallback onLocateNearest,
   }) {
+    if (newlyEnteredHotspots.isEmpty) {
+      return Future<void>.value();
+    }
     return showDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -95,6 +98,9 @@ class _ProximityAlertDialogState extends State<ProximityAlertDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.newlyEnteredHotspots.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final statusColors = XRempitStatusColors.of(context);

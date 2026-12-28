@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../Models/police_station.dart';
 import '../Police/police_triage_utils.dart';
+import '../Services/admin_audit_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/proximity_alert_service.dart';
 
@@ -261,22 +262,71 @@ bool _matchesDateWindow(
   return true;
 }
 
-bool _matchesOfficerFilter(AdminReportItem item, String? officerKey) {
+String _resolveCanonicalOfficerLabel(
+  AdminReportItem item,
+  Map<String, String> uidToLabel,
+  Map<String, String> badgeToLabel,
+) {
+  final uid = item.assignedOfficerUid.trim();
+  if (uid.isNotEmpty) {
+    final mapped = uidToLabel[uid];
+    if (mapped != null && mapped.isNotEmpty) {
+      return mapped;
+    }
+  }
+  final badge = item.assignedOfficerBadge.trim().toLowerCase();
+  if (badge.isNotEmpty) {
+    final mapped = badgeToLabel[badge];
+    if (mapped != null && mapped.isNotEmpty) {
+      return mapped;
+    }
+  }
+  return item.assignedOfficer.trim();
+}
+
+bool _matchesOfficerFilter(
+  AdminReportItem item,
+  String? officerKey,
+  Map<String, String> uidToLabel,
+  Map<String, String> badgeToLabel,
+) {
   if (officerKey == null || officerKey.isEmpty) return true;
-  return item.assignedOfficer.trim() == officerKey;
+  return _resolveCanonicalOfficerLabel(item, uidToLabel, badgeToLabel) ==
+      officerKey;
 }
 
 AdminAnalyticsSummary computeAdminAnalytics(
   List<AdminReportItem> allReports,
   AdminAnalyticsFilter filter, {
+  List<RegisteredOfficer> registeredOfficers = const [],
+  List<String> registeredOfficerLabels = const [],
   DateTime? now,
 }) {
   final current = now ?? DateTime.now();
   final window = resolveAnalyticsDateWindow(filter.datePreset, now: current);
 
+  final uidToLabel = <String, String>{};
+  final badgeToLabel = <String, String>{};
   final officerSet = <String>{};
+  for (final officer in registeredOfficers) {
+    final label = officer.displayLabel.trim();
+    if (label.isEmpty) continue;
+    officerSet.add(label);
+    if (officer.uid.trim().isNotEmpty) {
+      uidToLabel[officer.uid.trim()] = label;
+    }
+    if (officer.badgeNumber.trim().isNotEmpty) {
+      badgeToLabel[officer.badgeNumber.trim().toLowerCase()] = label;
+    }
+  }
+  for (final label in registeredOfficerLabels) {
+    final clean = label.trim();
+    if (clean.isNotEmpty) {
+      officerSet.add(clean);
+    }
+  }
   for (final item in allReports) {
-    final label = item.assignedOfficer.trim();
+    final label = _resolveCanonicalOfficerLabel(item, uidToLabel, badgeToLabel);
     if (label.isNotEmpty) {
       officerSet.add(label);
     }
@@ -292,7 +342,14 @@ AdminAnalyticsSummary computeAdminAnalytics(
 
   for (final item in allReports) {
     if (!_matchesDateWindow(item, window)) continue;
-    if (!_matchesOfficerFilter(item, filter.officerKey)) continue;
+    if (!_matchesOfficerFilter(
+      item,
+      filter.officerKey,
+      uidToLabel,
+      badgeToLabel,
+    )) {
+      continue;
+    }
 
     baseFiltered.add(item);
     switch (normalizeAnalyticsStatus(item.status)) {
@@ -346,7 +403,13 @@ AdminAnalyticsSummary computeAdminAnalytics(
     window: window,
     now: current,
   );
-  final workload = _buildOfficerWorkload(baseFiltered);
+  final workload = _buildOfficerWorkload(
+    baseFiltered,
+    allOfficerLabels: availableOfficers,
+    uidToLabel: uidToLabel,
+    badgeToLabel: badgeToLabel,
+    selectedOfficerKey: filter.officerKey,
+  );
 
   final weeklyEnd = _endOfDay(current);
   final weeklyStart = _startOfDay(current.subtract(const Duration(days: 6)));
@@ -616,7 +679,13 @@ AdminAnalyticsSummary computeAdminAnalytics(
   );
 }
 
-List<OfficerWorkloadRow> _buildOfficerWorkload(List<AdminReportItem> reports) {
+List<OfficerWorkloadRow> _buildOfficerWorkload(
+  List<AdminReportItem> reports, {
+  List<String> allOfficerLabels = const [],
+  Map<String, String> uidToLabel = const {},
+  Map<String, String> badgeToLabel = const {},
+  String? selectedOfficerKey,
+}) {
   final buckets = <String, ({
     int pending,
     int inProgress,
@@ -624,9 +693,20 @@ List<OfficerWorkloadRow> _buildOfficerWorkload(List<AdminReportItem> reports) {
     int unresolved,
   })>{};
 
+  for (final label in allOfficerLabels) {
+    final clean = label.trim();
+    if (clean.isEmpty) continue;
+    if (selectedOfficerKey != null &&
+        selectedOfficerKey.isNotEmpty &&
+        clean != selectedOfficerKey) {
+      continue;
+    }
+    buckets[clean] = (pending: 0, inProgress: 0, resolved: 0, unresolved: 0);
+  }
+
   for (final item in reports) {
     if (isReportUnassigned(item)) continue;
-    final key = item.assignedOfficer.trim();
+    final key = _resolveCanonicalOfficerLabel(item, uidToLabel, badgeToLabel);
     if (key.isEmpty) continue;
 
     final cur = buckets[key] ??

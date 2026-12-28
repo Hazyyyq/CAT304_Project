@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../Components/button_mng.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/text_file_mng.dart';
 import '../Components/xrempit_logo.dart';
 import '../Theme/app_theme.dart';
@@ -17,6 +18,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController emailCtrl = TextEditingController();
   final TextEditingController passCtrl = TextEditingController();
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -26,21 +28,27 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> signUser() async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
-    );
+    if (_isLoading) return;
+    final email = emailCtrl.text.trim();
+    final password = passCtrl.text.trim();
+    if (email.isEmpty || password.isEmpty) {
+      _showAuthError('Missing Credentials', 'Please enter your email and password.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
 
     try {
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: emailCtrl.text.trim(),
-        password: passCtrl.text.trim(),
+        email: email,
+        password: password,
       );
-
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     } on FirebaseAuthException catch (e) {
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      setState(() => _isLoading = false);
 
       if (e.code == 'user-not-found') {
         _showAuthError('Account Not Found', 'No account exists for this email.');
@@ -50,21 +58,23 @@ class _LoginScreenState extends State<LoginScreen> {
         _showAuthError('Sign In Failed', 'Incorrect email or password.');
       }
     } catch (_) {
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       _showAuthError('Sign In Failed', 'Unable to sign in right now. Please try again.');
     }
   }
 
   void _showAuthError(String title, String message) {
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('OK'),
           ),
         ],
@@ -86,8 +96,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 420),
-                  child: Card(
-                    child: Padding(
+                  child: SmoothEntrance(
+                    child: Card(
+                      child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -121,6 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ButtonMng(
                             onTap: signUser,
                             text: 'Sign In',
+                            isLoading: _isLoading,
                           ),
                           const SizedBox(height: 18),
                           Wrap(
@@ -160,6 +172,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
               ),
+            ),
             ),
             Positioned(
               top: 10,

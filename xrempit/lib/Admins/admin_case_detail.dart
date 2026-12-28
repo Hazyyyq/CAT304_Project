@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../Components/comment_message_tile.dart';
 import '../Components/report_image_preview.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/status_pill.dart';
 import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
@@ -44,9 +45,22 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   late final Stream<DocumentSnapshot> _reportStream;
   late final Stream<List<PoliceActionReport>> _policeActionsStream;
   late final Stream<QuerySnapshot> _auditStream;
+  String? _cachedCommentsReportId;
+  Stream<DocumentSnapshot>? _commentsStream;
   bool _isSavingAudit = false;
   bool _isAnalyzingPhoto = false;
   bool _isAssigningOfficer = false;
+
+  Stream<DocumentSnapshot>? _getCommentsStream(String reportId) {
+    final cleanId = reportId.trim();
+    if (cleanId.isEmpty) return null;
+    if (_cachedCommentsReportId != cleanId || _commentsStream == null) {
+      _cachedCommentsReportId = cleanId;
+      _commentsStream =
+          firestoreDb.collection('comments_reports').doc(cleanId).snapshots();
+    }
+    return _commentsStream;
+  }
 
   @override
   void initState() {
@@ -66,13 +80,22 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   }
 
   Future<void> _uploadAndAnalyzePhoto(AdminReportItem report) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final picked = await _mediaService.pickImage(
-      ImageSource.gallery,
-      maxWidth: 1280,
-      maxHeight: 1280,
-      imageQuality: 70,
-    );
+    if (_isAnalyzingPhoto) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final ({XFile file, Uint8List bytes})? picked;
+    try {
+      picked = await _mediaService.pickImage(
+        ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 70,
+      );
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not open gallery: $e')),
+      );
+      return;
+    }
     if (picked == null || !mounted) return;
 
     setState(() => _isAnalyzingPhoto = true);
@@ -94,12 +117,12 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
           : 'Tags: ${result.violations.join(', ')}';
       final engine =
           result.provider == 'gemini' ? 'Gemini AI (fallback)' : 'YOLO';
-      messenger.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(content: Text('$engine scan complete. $tagText')),
       );
     } catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
             'AI scan failed: $e',
@@ -114,11 +137,12 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
   }
 
   Future<void> _rescanExistingPhoto(AdminReportItem report) async {
+    if (_isAnalyzingPhoto) return;
     final rawRef = report.imageURL.trim().isNotEmpty
         ? report.imageURL.trim()
         : report.scannedImageURL.trim();
     if (rawRef.isEmpty) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _isAnalyzingPhoto = true);
     try {
       final AiAnalysisResult result;
@@ -145,12 +169,12 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
           : 'Tags: ${result.violations.join(', ')}';
       final engine =
           result.provider == 'gemini' ? 'Gemini AI (fallback)' : 'YOLO';
-      messenger.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(content: Text('$engine re-scan complete. $tagText')),
       );
     } catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
             'AI re-scan failed: $e',
@@ -822,53 +846,76 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
                     const SizedBox(height: 14),
                     _SectionCard(
                       title: 'Public Comments (${currentReport.reportId})',
-                      child: StreamBuilder<DocumentSnapshot>(
-                        stream: firestoreDb
-                            .collection('comments_reports')
-                            .doc(currentReport.reportId)
-                            .snapshots(),
-                        builder: (context, commentSnapshot) {
-                          if (!commentSnapshot.hasData ||
-                              !commentSnapshot.data!.exists) {
+                      child: Builder(
+                        builder: (context) {
+                          final commentsStream =
+                              _getCommentsStream(currentReport.reportId);
+                          if (commentsStream == null) {
                             return _EmptyNoteRow(
                               icon: Icons.forum_outlined,
                               text: 'No comments yet.',
                               color: statusColors.mutedText,
                             );
                           }
+                          return StreamBuilder<DocumentSnapshot>(
+                            stream: commentsStream,
+                            builder: (context, commentSnapshot) {
+                              if (commentSnapshot.hasError) {
+                                return _EmptyNoteRow(
+                                  icon: Icons.error_outline,
+                                  text: 'Unable to load comments.',
+                                  color: theme.colorScheme.error,
+                                );
+                              }
+                              if (!commentSnapshot.hasData ||
+                                  !commentSnapshot.data!.exists) {
+                                return _EmptyNoteRow(
+                                  icon: Icons.forum_outlined,
+                                  text: 'No comments yet.',
+                                  color: statusColors.mutedText,
+                                );
+                              }
 
-                          final commentData = commentSnapshot.data!.data()
-                              as Map<String, dynamic>?;
-                          final rawComments =
-                              commentData?['Comments'] as List<dynamic>? ?? [];
-                          final comments = parseCommentEntries(rawComments);
+                              final commentData = commentSnapshot.data!.data()
+                                  as Map<String, dynamic>?;
+                              final rawComments =
+                                  commentData?['Comments'] as List<dynamic>? ??
+                                      [];
+                              final comments = parseCommentEntries(rawComments);
 
-                          if (comments.isEmpty) {
-                            return _EmptyNoteRow(
-                              icon: Icons.forum_outlined,
-                              text: 'No comments yet.',
-                              color: statusColors.mutedText,
-                            );
-                          }
+                              if (comments.isEmpty) {
+                                return _EmptyNoteRow(
+                                  icon: Icons.forum_outlined,
+                                  text: 'No comments yet.',
+                                  color: statusColors.mutedText,
+                                );
+                              }
 
-                          String? currentUid;
-                          try {
-                            currentUid = FirebaseAuth.instance.currentUser?.uid;
-                          } catch (_) {
-                            currentUid = null;
-                          }
+                              String? currentUid;
+                              try {
+                                currentUid =
+                                    FirebaseAuth.instance.currentUser?.uid;
+                              } catch (_) {
+                                currentUid = null;
+                              }
 
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: List.generate(comments.length, (index) {
-                              final entry = comments[index];
-                              return CommentMessageTile(
-                                entry: entry,
-                                isMine: isCurrentUserComment(entry, currentUid),
-                                showProfile:
-                                    shouldShowCommentProfile(comments, index),
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children:
+                                    List.generate(comments.length, (index) {
+                                  final entry = comments[index];
+                                  return CommentMessageTile(
+                                    entry: entry,
+                                    isMine:
+                                        isCurrentUserComment(entry, currentUid),
+                                    showProfile: shouldShowCommentProfile(
+                                      comments,
+                                      index,
+                                    ),
+                                  );
+                                }),
                               );
-                            }),
+                            },
                           );
                         },
                       ),
@@ -1010,238 +1057,262 @@ class _AdminAuditControlsCardState extends State<AdminAuditControlsCard> {
 Future<void> showAuditStatusDialog(
   BuildContext context,
   AdminReportItem report,
-) async {
-  String selectedStatus = normalizeAuditStatus(report.status);
-  String assignedUid = report.assignedOfficerUid;
-  String assignedLabel = report.assignedOfficer;
-  final noteCtrl = TextEditingController();
-  bool saving = false;
-  bool assigning = false;
-
-  await showDialog<void>(
+) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  return showDialog<void>(
     context: context,
-    builder: (dialogContext) {
-      return StatefulBuilder(
-        builder: (context, setDialogState) {
-          final statusColors = XRempitStatusColors.of(context);
-          final busy = saving || assigning;
-          return AlertDialog(
-            title: Text('Audit Status (${report.reportId})'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: adminAuditStatuses.map((status) {
-                      final isSelected = selectedStatus == status;
-                      final isDark =
-                          Theme.of(context).brightness == Brightness.dark;
-                      final color = statusColors.colorForStatus(status);
-                      return ChoiceChip(
-                        label: Text(status),
-                        selected: isSelected,
-                        backgroundColor: statusColors.inputFill,
-                        selectedColor:
-                            color.withValues(alpha: isDark ? 0.22 : 0.14),
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: isSelected
-                              ? color
-                              : Theme.of(context).colorScheme.onSurface,
-                        ),
-                        side: BorderSide(
-                          color: isSelected ? color : statusColors.cardBorder,
-                        ),
-                        onSelected: busy
-                            ? null
-                            : (_) =>
-                                setDialogState(() => selectedStatus = status),
-                      );
-                    }).toList(),
+    builder: (_) => _AuditStatusDialog(
+      report: report,
+      messenger: messenger,
+    ),
+  );
+}
+
+class _AuditStatusDialog extends StatefulWidget {
+  final AdminReportItem report;
+  final ScaffoldMessengerState? messenger;
+
+  const _AuditStatusDialog({
+    required this.report,
+    required this.messenger,
+  });
+
+  @override
+  State<_AuditStatusDialog> createState() => _AuditStatusDialogState();
+}
+
+class _AuditStatusDialogState extends State<_AuditStatusDialog> {
+  late String _selectedStatus;
+  late String _assignedUid;
+  late String _assignedLabel;
+  late final TextEditingController _noteCtrl;
+  bool _saving = false;
+  bool _assigning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedStatus = normalizeAuditStatus(widget.report.status);
+    _assignedUid = widget.report.assignedOfficerUid;
+    _assignedLabel = widget.report.assignedOfficer;
+    _noteCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColors = XRempitStatusColors.of(context);
+    final busy = _saving || _assigning;
+
+    return AlertDialog(
+      title: Text('Audit Status (${widget.report.reportId})'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: adminAuditStatuses.map((status) {
+                final isSelected = _selectedStatus == status;
+                final isDark = Theme.of(context).brightness == Brightness.dark;
+                final color = statusColors.colorForStatus(status);
+                return ChoiceChip(
+                  label: Text(status),
+                  selected: isSelected,
+                  backgroundColor: statusColors.inputFill,
+                  selectedColor: color.withValues(alpha: isDark ? 0.22 : 0.14),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: isSelected
+                        ? color
+                        : Theme.of(context).colorScheme.onSurface,
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColors.inputFill,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
+                  side: BorderSide(
+                    color: isSelected ? color : statusColors.cardBorder,
+                  ),
+                  onSelected: busy
+                      ? null
+                      : (_) => setState(() => _selectedStatus = status),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              decoration: BoxDecoration(
+                color: statusColors.inputFill,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.local_police_outlined,
+                    size: 16,
+                    color: _assignedLabel.isNotEmpty
+                        ? statusColors.inProgress
+                        : statusColors.mutedText,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.local_police_outlined,
-                          size: 16,
-                          color: assignedLabel.isNotEmpty
-                              ? statusColors.inProgress
-                              : statusColors.mutedText,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Assigned Officer',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: statusColors.mutedText,
-                                ),
-                              ),
-                              Text(
-                                assignedLabel.isEmpty
-                                    ? 'Unassigned'
-                                    : assignedLabel,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                        Text(
+                          'Assigned Officer',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: statusColors.mutedText,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () async {
-                                  final picked = await showAssignOfficerDialog(
-                                    context,
-                                    reportId: report.reportId,
-                                    currentOfficerUid: assignedUid,
-                                    currentOfficerLabel: assignedLabel,
-                                  );
-                                  if (picked == null || !dialogContext.mounted) {
-                                    return;
-                                  }
-                                  if (picked.uid == assignedUid) return;
-                                  final messenger =
-                                      ScaffoldMessenger.of(context);
-                                  setDialogState(() => assigning = true);
-                                  try {
-                                    await assignReportToOfficer(
-                                      docId: report.docId,
-                                      currentStatus: selectedStatus,
-                                      officer: picked,
-                                      previousOfficerLabel: assignedLabel,
-                                    );
-                                    if (!dialogContext.mounted) return;
-                                    setDialogState(() {
-                                      assignedUid = picked.uid;
-                                      assignedLabel = picked.displayLabel;
-                                      assigning = false;
-                                    });
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Assigned to ${picked.displayLabel}.',
-                                        ),
-                                      ),
-                                    );
-                                  } catch (e) {
-                                    if (dialogContext.mounted) {
-                                      setDialogState(() => assigning = false);
-                                    }
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Failed to assign officer: $e',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                          child: Text(
-                            assigning
-                                ? 'Saving...'
-                                : (assignedLabel.isEmpty
-                                    ? 'Assign Officer'
-                                    : 'Change'),
+                        Text(
+                          _assignedLabel.isEmpty
+                              ? 'Unassigned'
+                              : _assignedLabel,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: noteCtrl,
-                    enabled: !busy,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      hintText: 'Audit note (Optional)',
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final picked = await showAssignOfficerDialog(
+                              context,
+                              reportId: widget.report.reportId,
+                              currentOfficerUid: _assignedUid,
+                              currentOfficerLabel: _assignedLabel,
+                            );
+                            if (picked == null || !mounted) return;
+                            if (picked.uid == _assignedUid) return;
+                            setState(() => _assigning = true);
+                            try {
+                              await assignReportToOfficer(
+                                docId: widget.report.docId,
+                                currentStatus: _selectedStatus,
+                                officer: picked,
+                                previousOfficerLabel: _assignedLabel,
+                              );
+                              if (!mounted) return;
+                              setState(() {
+                                _assignedUid = picked.uid;
+                                _assignedLabel = picked.displayLabel;
+                                _assigning = false;
+                              });
+                              widget.messenger?.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Assigned to ${picked.displayLabel}.',
+                                  ),
+                                ),
+                              );
+                            } catch (e) {
+                              if (mounted) {
+                                setState(() => _assigning = false);
+                              }
+                              widget.messenger?.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Failed to assign officer: $e',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                    child: Text(
+                      _assigning
+                          ? 'Saving...'
+                          : (_assignedLabel.isEmpty
+                              ? 'Assign Officer'
+                              : 'Change'),
                     ),
                   ),
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteCtrl,
+              enabled: !busy,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                hintText: 'Audit note (Optional)',
               ),
-              ElevatedButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        final navigator = Navigator.of(dialogContext);
-                        setDialogState(() => saving = true);
-                        try {
-                          await auditReportStatusUpdate(
-                            docId: report.docId,
-                            fromStatus: report.status,
-                            toStatus: selectedStatus,
-                            note: noteCtrl.text.trim(),
-                          );
-                          if (!dialogContext.mounted) return;
-                          navigator.pop();
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Status updated to $selectedStatus.',
-                              ),
-                            ),
-                          );
-                        } catch (e) {
-                          if (dialogContext.mounted) {
-                            setDialogState(() => saving = false);
-                          }
-                          final isPermissionError =
-                              e.toString().contains('permission-denied');
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                isPermissionError
-                                    ? 'Permission denied: publish the audit_logs rule in Firebase Console.'
-                                    : 'Failed to update status: $e',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                child: saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: busy
+              ? null
+              : () async {
+                  final navigator = Navigator.of(context);
+                  setState(() => _saving = true);
+                  try {
+                    await auditReportStatusUpdate(
+                      docId: widget.report.docId,
+                      fromStatus: widget.report.status,
+                      toStatus: _selectedStatus,
+                      note: _noteCtrl.text.trim(),
+                    );
+                    if (!mounted) return;
+                    navigator.pop();
+                    widget.messenger?.showSnackBar(
+                      SnackBar(
+                        content: Text('Status updated to $_selectedStatus.'),
+                      ),
+                    );
+                  } catch (e) {
+                    if (mounted) {
+                      setState(() => _saving = false);
+                    }
+                    final isPermissionError =
+                        e.toString().contains('permission-denied');
+                    widget.messenger?.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isPermissionError
+                              ? 'Permission denied: publish the audit_logs rule in Firebase Console.'
+                              : 'Failed to update status: $e',
                         ),
-                      )
-                    : const Text('Save'),
-              ),
-            ],
-          );
-        },
-      );
-    },
-  ).whenComplete(noteCtrl.dispose);
+                      ),
+                    );
+                  }
+                },
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
 }
 
 class _SectionCard extends StatelessWidget {
@@ -1255,23 +1326,28 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+    return SmoothEntrance(
+      durationMs: 360,
+      slideOffsetY: 0.03,
+      beginScale: 0.985,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            child,
-          ],
+              const SizedBox(height: 12),
+              child,
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../Components/smooth_motion.dart';
+
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
   ThemeMode.system,
 );
@@ -421,11 +423,11 @@ class AppTheme {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
-          TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
-          TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
-          TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.android: XRempitPageTransitionsBuilder(),
+          TargetPlatform.iOS: XRempitPageTransitionsBuilder(),
+          TargetPlatform.windows: XRempitPageTransitionsBuilder(),
+          TargetPlatform.macOS: XRempitPageTransitionsBuilder(),
+          TargetPlatform.linux: XRempitPageTransitionsBuilder(),
         },
       ),
       extensions: [statusColors],

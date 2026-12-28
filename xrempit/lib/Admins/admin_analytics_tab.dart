@@ -1,6 +1,9 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../Components/smooth_motion.dart';
+import '../Services/admin_audit_service.dart';
 import '../Services/csv_export_service.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
@@ -10,6 +13,7 @@ import 'admin_analytics_utils.dart';
 class AdminAnalyticsTab extends StatefulWidget {
   final List<AdminReportItem> reports;
   final DateTime? nowOverride;
+  final Future<List<RegisteredOfficer>> Function()? officersLoader;
   final Future<CsvExportResult> Function(String filename, String csv)?
       onExportCsv;
 
@@ -17,6 +21,7 @@ class AdminAnalyticsTab extends StatefulWidget {
     super.key,
     required this.reports,
     this.nowOverride,
+    this.officersLoader,
     this.onExportCsv,
   });
 
@@ -27,12 +32,30 @@ class AdminAnalyticsTab extends StatefulWidget {
 class _AdminAnalyticsTabState extends State<AdminAnalyticsTab> {
   AdminAnalyticsFilter _filter = const AdminAnalyticsFilter();
   late AdminAnalyticsSummary _summary;
+  List<RegisteredOfficer> _registeredOfficers = const [];
   bool _exportingCsv = false;
 
   @override
   void initState() {
     super.initState();
     _summary = _computeSummary();
+    _loadRegisteredOfficers();
+  }
+
+  Future<void> _loadRegisteredOfficers() async {
+    if (widget.officersLoader == null && Firebase.apps.isEmpty) return;
+    try {
+      final officers = widget.officersLoader != null
+          ? await widget.officersLoader!()
+          : await fetchRegisteredOfficers();
+      if (!mounted) return;
+      setState(() {
+        _registeredOfficers = officers;
+        _summary = _computeSummary();
+      });
+    } catch (_) {
+      // Keep report-derived officer list if directory read fails.
+    }
   }
 
   @override
@@ -49,6 +72,7 @@ class _AdminAnalyticsTabState extends State<AdminAnalyticsTab> {
     return computeAdminAnalytics(
       widget.reports,
       _filter,
+      registeredOfficers: _registeredOfficers,
       now: widget.nowOverride,
     );
   }
@@ -789,13 +813,25 @@ class _AdminAnalyticsTabState extends State<AdminAnalyticsTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildFilterPanel(theme, statusColors),
+              SmoothEntrance(
+                delayMs: 0,
+                child: _buildFilterPanel(theme, statusColors),
+              ),
               const SizedBox(height: 14),
-              _buildKpiSection(theme, statusColors),
+              SmoothEntrance(
+                delayMs: 60,
+                child: _buildKpiSection(theme, statusColors),
+              ),
               const SizedBox(height: 14),
-              _buildChartsSection(theme, statusColors),
+              SmoothEntrance(
+                delayMs: 120,
+                child: _buildChartsSection(theme, statusColors),
+              ),
               const SizedBox(height: 14),
-              _buildToolsSection(theme, statusColors),
+              SmoothEntrance(
+                delayMs: 180,
+                child: _buildToolsSection(theme, statusColors),
+              ),
             ],
           ),
         ),

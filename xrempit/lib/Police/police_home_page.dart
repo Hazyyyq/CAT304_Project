@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
 import '../Pages/comment_screen.dart';
@@ -447,14 +448,18 @@ class _PoliceHomePageState extends State<PoliceHomePage> {
                                 itemCount: visibleReports.length,
                                 itemBuilder: (context, index) {
                                   final report = visibleReports[index];
-                                  return _buildReportCard(
-                                    context,
-                                    report,
-                                    theme,
-                                    statusColors,
-                                    isPrioritized:
-                                        effectivePrioritizedDocId ==
-                                            report.docId,
+                                  return ScrollRevealItem(
+                                    key: ValueKey('police_${report.docId}'),
+                                    index: index,
+                                    child: _buildReportCard(
+                                      context,
+                                      report,
+                                      theme,
+                                      statusColors,
+                                      isPrioritized:
+                                          effectivePrioritizedDocId ==
+                                              report.docId,
+                                    ),
                                   );
                                 },
                               ),

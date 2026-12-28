@@ -60,22 +60,23 @@ class XRempitApp extends StatelessWidget {
           initialRoute: AppRoutes.auth,
           onGenerateRoute: _onGenerateRoute,
           builder: (context, child) {
-            Widget content = child ?? const SizedBox.shrink();
-            if (kEnableDevMode) {
-              content = ValueListenableBuilder<bool>(
-                valueListenable: devModeEnabled,
-                builder: (context, isDebugActive, _) {
-                  return DevUserSwitcherOverlay(
-                    enabled: kEnableDevUserSwitcher && isDebugActive,
-                    simulateGpsEnabled: kEnableDevSimulateGps && isDebugActive,
-                    devModeAvailable: kEnableDevMode,
-                    navigatorKey: xrempitNavigatorKey,
-                    messengerKey: xrempitMessengerKey,
-                    child: content,
-                  );
-                },
-              );
-            }
+            final Widget appChild = child ?? const SizedBox.shrink();
+            final Widget content = kEnableDevMode
+                ? ValueListenableBuilder<bool>(
+                    valueListenable: devModeEnabled,
+                    builder: (context, isDebugActive, _) {
+                      return DevUserSwitcherOverlay(
+                        enabled: kEnableDevUserSwitcher && isDebugActive,
+                        simulateGpsEnabled:
+                            kEnableDevSimulateGps && isDebugActive,
+                        devModeAvailable: kEnableDevMode,
+                        navigatorKey: xrempitNavigatorKey,
+                        messengerKey: xrempitMessengerKey,
+                        child: appChild,
+                      );
+                    },
+                  )
+                : appChild;
             return LaunchSplashGate(child: content);
           },
         );

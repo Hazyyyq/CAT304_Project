@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xrempit/Admins/admin_analytics_tab.dart';
 import 'package:xrempit/Admins/admin_analytics_utils.dart';
+import 'package:xrempit/Services/admin_audit_service.dart';
 import 'package:xrempit/Services/csv_export_service.dart';
 import 'package:xrempit/Services/fetch_report_service.dart';
 import 'package:xrempit/Theme/app_theme.dart';
@@ -139,8 +140,43 @@ void main() {
       expect(summary.resolvedWithTimingCount, 2);
       expect(summary.avgResolutionDuration, const Duration(hours: 3));
 
-      // Officer workload excludes unassigned cases
-      expect(summary.officerWorkload.length, 2);
+      // Officer workload excludes unassigned cases, merges renamed officer by UID, and includes idle officers
+      final withRegistered = computeAdminAnalytics(
+        buildSampleReports(),
+        const AdminAnalyticsFilter(),
+        registeredOfficers: const [
+          RegisteredOfficer(
+            uid: 'off-1',
+            name: 'Police 1',
+            badgeNumber: 'PDRM-101',
+          ),
+          RegisteredOfficer(
+            uid: 'off-2',
+            name: 'Sgt. Aina',
+            badgeNumber: 'PDRM-202',
+          ),
+          RegisteredOfficer(
+            uid: 'off-3',
+            name: 'Kpl. Farid',
+            badgeNumber: 'PDRM-303',
+          ),
+        ],
+        now: fixedNow,
+      );
+      expect(withRegistered.availableOfficers, contains('Police 1 (PDRM-101)'));
+      expect(
+        withRegistered.availableOfficers,
+        isNot(contains('Insp. Johan (PDRM-101)')),
+      );
+      expect(withRegistered.availableOfficers, contains('Kpl. Farid (PDRM-303)'));
+      final renamedRow = withRegistered.officerWorkload.firstWhere(
+        (r) => r.officerLabel == 'Police 1 (PDRM-101)',
+      );
+      expect(renamedRow.total, 2);
+      final idleRow = withRegistered.officerWorkload.firstWhere(
+        (r) => r.officerLabel == 'Kpl. Farid (PDRM-303)',
+      );
+      expect(idleRow.total, 0);
       expect(
         summary.officerWorkload.any((r) => r.officerLabel == 'Unassigned'),
         isFalse,

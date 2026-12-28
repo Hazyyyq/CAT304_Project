@@ -2163,4 +2163,35 @@ void main() {
     expect(find.text('Google Maps'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('ReportScreen requires a photo and active GPS location',
+      (WidgetTester tester) async {
+    expect(validateReportSubmission(imageBytes: null), isNotNull);
+    expect(validateReportSubmission(imageBytes: Uint8List(0)), isNotNull);
+    expect(
+      validateReportSubmission(imageBytes: Uint8List.fromList([1, 2, 3])),
+      isNull,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ReportScreen(
+          currentUserIdOverride: 'uid-test',
+          locationFetcher: () async => null,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Missing photo must be blocked with Photo Required dialog
+    await tester.ensureVisible(find.text('Submit Report'));
+    await tester.tap(find.text('Submit Report'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo Required'), findsOneWidget);
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

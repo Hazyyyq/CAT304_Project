@@ -146,16 +146,27 @@ class _AuthPageState extends State<AuthPage> {
       body: StreamBuilder<User?>(
         stream: _authStream,
         builder: (context, authSnapshot) {
-          if (authSnapshot.hasData) {
-            final user = authSnapshot.data!;
-            return buildRoleRouteFromStream(
-              profileStream: _getProfileStream(user.uid),
+          final User? user = authSnapshot.data;
+          final Widget screen;
+          if (user != null) {
+            screen = KeyedSubtree(
+              key: ValueKey('signed_in_${user.uid}'),
+              child: buildRoleRouteFromStream(
+                profileStream: _getProfileStream(user.uid),
+              ),
             );
           } else {
             _cachedUid = null;
             _profileStream = null;
-            return const LogOrRegScreen();
+            screen = const LogOrRegScreen(key: ValueKey('logged_out'));
           }
+
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: screen,
+          );
         },
       ),
     );

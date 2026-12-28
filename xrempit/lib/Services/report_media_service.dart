@@ -16,6 +16,7 @@ typedef StorageBytesUploader = Future<String> Function(
 });
 
 class ReportMediaService {
+  static const int maxUploadBytes = 10 * 1024 * 1024;
   static const int _maxCacheEntries = 40;
   static final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
 
@@ -116,6 +117,9 @@ class ReportMediaService {
     String? mimeType,
   }) async {
     if (bytes.isEmpty) return '';
+    if (bytes.length >= maxUploadBytes) {
+      throw ArgumentError('Image exceeds the 10 MB upload limit.');
+    }
     final resolvedMime =
         (mimeType != null && mimeType.trim().startsWith('image/'))
             ? mimeType.trim().toLowerCase()

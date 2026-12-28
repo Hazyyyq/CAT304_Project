@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../Components/report_image_preview.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/status_pill.dart';
 import '../Models/police_action_report.dart';
 import '../Models/police_case_status.dart';
@@ -295,8 +296,12 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                       return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Card(
-                    child: Padding(
+                  SmoothEntrance(
+                    durationMs: 360,
+                    slideOffsetY: 0.03,
+                    beginScale: 0.985,
+                    child: Card(
+                      child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -546,6 +551,7 @@ class _PoliceCaseDetailScreenState extends State<PoliceCaseDetailScreen> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                   const SizedBox(height: 18),
                   const Text(

@@ -19,6 +19,7 @@ class _CameraServiceState extends State<CameraService>
   List<CameraDescription> cameras = [];
   CameraController? cameraController;
   int _selectedCameraIndex = 0;
+  int _setupToken = 0;
   bool _isCapturing = false;
   String? _errorMessage;
 
@@ -31,6 +32,7 @@ class _CameraServiceState extends State<CameraService>
 
   @override
   void dispose() {
+    _setupToken++;
     WidgetsBinding.instance.removeObserver(this);
     cameraController?.dispose();
     super.dispose();
@@ -40,14 +42,17 @@ class _CameraServiceState extends State<CameraService>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     final controller = cameraController;
-    if (controller == null || !controller.value.isInitialized) {
-      return;
-    }
-
     if (state == AppLifecycleState.inactive) {
-      cameraController = null;
-      controller.dispose();
-    } else if (state == AppLifecycleState.resumed) {
+      _setupToken++;
+      if (controller != null) {
+        if (mounted) {
+          setState(() => cameraController = null);
+        } else {
+          cameraController = null;
+        }
+        controller.dispose();
+      }
+    } else if (state == AppLifecycleState.resumed && cameraController == null) {
       _setupCameraController(cameraIndex: _selectedCameraIndex);
     }
   }
@@ -273,12 +278,13 @@ class _CameraServiceState extends State<CameraService>
   }
 
   Future<void> _setupCameraController({int cameraIndex = 0}) async {
+    final token = ++_setupToken;
     try {
       if (mounted) {
         setState(() => _errorMessage = null);
       }
       final List<CameraDescription> detectedCameras = await availableCameras();
-      if (!mounted) return;
+      if (!mounted || token != _setupToken) return;
       if (detectedCameras.isEmpty) {
         setState(() => _errorMessage = 'No camera found on this device.');
         return;
@@ -286,8 +292,15 @@ class _CameraServiceState extends State<CameraService>
 
       final safeIndex = cameraIndex % detectedCameras.length;
       final previous = cameraController;
-      cameraController = null;
-      await previous?.dispose();
+      if (previous != null) {
+        if (mounted) {
+          setState(() => cameraController = null);
+        } else {
+          cameraController = null;
+        }
+        await previous.dispose();
+      }
+      if (!mounted || token != _setupToken) return;
 
       final controller = CameraController(
         detectedCameras[safeIndex],
@@ -295,7 +308,7 @@ class _CameraServiceState extends State<CameraService>
         enableAudio: false,
       );
       await controller.initialize();
-      if (!mounted) {
+      if (!mounted || token != _setupToken) {
         await controller.dispose();
         return;
       }
@@ -307,7 +320,7 @@ class _CameraServiceState extends State<CameraService>
       });
     } catch (e) {
       debugPrint('Camera setup error: $e');
-      if (mounted) {
+      if (mounted && token == _setupToken) {
         setState(() => _errorMessage = 'Unable to open camera: $e');
       }
     }

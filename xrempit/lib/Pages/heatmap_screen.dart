@@ -903,9 +903,13 @@ class _HeatmapScreenState extends State<HeatmapScreen>
     if (prioritizedEntry != null) {
       if (_lastAutoRoutedNewestDocId == prioritizedEntry.docId) return;
 
+      final rawGeo = prioritizedEntry.data['GeoPoint'];
+      if (rawGeo is! GeoPoint ||
+          !isValidMapLatLng(rawGeo.latitude, rawGeo.longitude)) {
+        return;
+      }
       _lastAutoRoutedNewestDocId = prioritizedEntry.docId;
-      final geo = prioritizedEntry.data['GeoPoint'] as GeoPoint;
-      final destination = LatLng(geo.latitude, geo.longitude);
+      final destination = LatLng(rawGeo.latitude, rawGeo.longitude);
       final label =
           (prioritizedEntry.data['ID'] ?? prioritizedEntry.docId).toString();
 
@@ -1629,7 +1633,7 @@ class _HeatmapScreenState extends State<HeatmapScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FloatingActionButton.small(
-                      heroTag: 'zoom_in_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: theme.colorScheme.onSurface,
                       onPressed: () => _zoomBy(1.0),
@@ -1637,7 +1641,7 @@ class _HeatmapScreenState extends State<HeatmapScreen>
                     ),
                     const SizedBox(height: 6),
                     FloatingActionButton.small(
-                      heroTag: 'zoom_out_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: theme.colorScheme.onSurface,
                       onPressed: () => _zoomBy(-1.0),
@@ -1645,7 +1649,7 @@ class _HeatmapScreenState extends State<HeatmapScreen>
                     ),
                     const SizedBox(height: 8),
                     FloatingActionButton.small(
-                      heroTag: 'recenter_user_btn',
+                      heroTag: null,
                       backgroundColor: theme.colorScheme.surface,
                       foregroundColor: statusColors.radarAccent,
                       onPressed: _isLocating ? null : () => _centerOnUser(),

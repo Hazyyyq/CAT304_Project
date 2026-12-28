@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../Components/report_block.dart';
+import '../Components/smooth_motion.dart';
 import '../Services/fetch_report_service.dart';
 import '../Services/firestore_service.dart';
 import '../Theme/app_theme.dart';
@@ -257,17 +258,21 @@ class _LiveReportsViewState extends State<LiveReportsView> {
                     itemCount: filteredReports.length,
                     itemBuilder: (context, index) {
                       final report = filteredReports[index];
-                      return ReportBlock(
-                        reportId: report.reportId,
-                        title: report.type,
-                        description: report.description,
-                        date: DateFormat('yyyy-MM-dd').format(report.timestamp),
-                        time: DateFormat('HH:mm:ss').format(report.timestamp),
-                        status: report.status,
-                        location: report.location,
-                        type: report.type,
-                        imageUrl: report.imageURL,
-                        geoPoint: report.geoPoint,
+                      return ScrollRevealItem(
+                        key: ValueKey('live_${report.docId}'),
+                        index: index,
+                        child: ReportBlock(
+                          reportId: report.reportId,
+                          title: report.type,
+                          description: report.description,
+                          date: DateFormat('yyyy-MM-dd').format(report.timestamp),
+                          time: DateFormat('HH:mm:ss').format(report.timestamp),
+                          status: report.status,
+                          location: report.location,
+                          type: report.type,
+                          imageUrl: report.imageURL,
+                          geoPoint: report.geoPoint,
+                        ),
                       );
                     },
                   ),

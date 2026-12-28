@@ -29,7 +29,10 @@ Future<void> setOfficerPrioritizedReport({
   final cleanDocId = reportDocId?.trim() ?? '';
   final userRef = firestoreDb.collection('users').doc(cleanUid);
   if (cleanDocId.isEmpty) {
-    await userRef.update({'prioritizedReportId': FieldValue.delete()});
+    await userRef.set(
+      {'prioritizedReportId': FieldValue.delete()},
+      SetOptions(merge: true),
+    );
   } else {
     await userRef.set(
       {'prioritizedReportId': cleanDocId},

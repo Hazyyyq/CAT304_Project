@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../Components/dev_user_switcher.dart';
 import '../Components/profile_block.dart';
+import '../Components/smooth_motion.dart';
 import '../Models/user_role.dart';
 import '../Services/fetch_profile_service.dart';
 import '../Services/firestore_service.dart';
@@ -92,8 +93,9 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 560),
-                      child: Column(
-                        children: [
+                      child: SmoothEntrance(
+                        child: Column(
+                          children: [
                           CircleAvatar(
                             radius: 42,
                             backgroundColor:
@@ -258,6 +260,7 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 );
               },

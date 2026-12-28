@@ -3,11 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../Components/button_mng.dart';
 import '../Components/hotspot_detail_sheet.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/text_file_mng.dart';
+import '../Police/police_triage_utils.dart';
 import '../Services/ai_detection_service.dart';
 import '../Services/fetch_location_service.dart';
 import '../Services/fetch_profile_service.dart';
@@ -17,9 +20,26 @@ import '../Services/media_upload_service.dart';
 import '../Services/report_media_service.dart';
 import '../Theme/app_theme.dart';
 import 'camera_screen.dart';
+import 'heatmap_screen.dart';
+
+String? validateReportSubmission({
+  required Uint8List? imageBytes,
+}) {
+  if (imageBytes == null || imageBytes.isEmpty) {
+    return 'Please attach or capture an incident photo before submitting.';
+  }
+  return null;
+}
 
 class ReportScreen extends StatefulWidget {
-  const ReportScreen({super.key});
+  final Future<Position?> Function()? locationFetcher;
+  final String? currentUserIdOverride;
+
+  const ReportScreen({
+    super.key,
+    this.locationFetcher,
+    this.currentUserIdOverride,
+  });
 
   @override
   State<ReportScreen> createState() => _ReportScreenState();
@@ -49,17 +69,24 @@ class _ReportScreenState extends State<ReportScreen> {
   bool isLoading = false;
 
   Future<void> _pickFromGallery() async {
-    final result = await _mediaService.pickImage(
-      ImageSource.gallery,
-      maxWidth: 1280,
-      maxHeight: 1280,
-      imageQuality: 70,
-    );
-    if (result != null && mounted) {
-      setState(() {
-        selectedImageBytes = result.bytes;
-        selectedImageName = result.file.name;
-      });
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final result = await _mediaService.pickImage(
+        ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 70,
+      );
+      if (result != null && mounted) {
+        setState(() {
+          selectedImageBytes = result.bytes;
+          selectedImageName = result.file.name;
+        });
+      }
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not select photo: $e')),
+      );
     }
   }
 
@@ -91,26 +118,21 @@ class _ReportScreenState extends State<ReportScreen> {
     String details,
     String location,
     String reportId, {
-    GeoPoint? geoPoint,
+    required GeoPoint geoPoint,
     String imageURL = '',
     String scannedImageURL = '',
     List<String> aiViolations = const [],
   }) async {
-    final GeoPoint resolvedGeoPoint;
-    if (geoPoint != null) {
-      resolvedGeoPoint = geoPoint;
-    } else {
-      final locDetails = await getCurrentLocation();
-      resolvedGeoPoint = locDetails != null
-          ? GeoPoint(locDetails.latitude, locDetails.longitude)
-          : const GeoPoint(0, 0);
+    if (!hasValidGeoPoint(geoPoint) ||
+        !isValidMapLatLng(geoPoint.latitude, geoPoint.longitude)) {
+      throw StateError('Valid GPS location is required to submit a report.');
     }
 
     await firestoreDb.collection('reports').add({
       'Details': details,
       'ID': reportId,
       'Location': location,
-      'GeoPoint': resolvedGeoPoint,
+      'GeoPoint': geoPoint,
       'Status': 'Pending',
       'Time': FieldValue.serverTimestamp(),
       'Type': type,
@@ -129,6 +151,7 @@ class _ReportScreenState extends State<ReportScreen> {
     String message, {
     Uint8List? previewBytes,
   }) {
+    if (!mounted) return;
     showDialog(
       context: context,
       builder: (context) => ReportSubmissionDialog(
@@ -139,13 +162,34 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
+  String? _resolveCurrentUserId() {
+    if (widget.currentUserIdOverride != null) {
+      return widget.currentUserIdOverride;
+    }
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> submitReport(
     String category,
     String details,
     String location,
   ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    if (isLoading) return;
+
+    final validationError = validateReportSubmission(
+      imageBytes: selectedImageBytes,
+    );
+    if (validationError != null) {
+      _showDialogMessage('Photo Required', validationError);
+      return;
+    }
+
+    final userId = _resolveCurrentUserId();
+    if (userId == null || userId.trim().isEmpty) {
       _showDialogMessage('Error', 'Please sign in before submitting a report.');
       return;
     }
@@ -153,6 +197,21 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() => isLoading = true);
 
     try {
+      final locDetails = widget.locationFetcher != null
+          ? await widget.locationFetcher!()
+          : await getCurrentLocation();
+
+      if (locDetails == null ||
+          !isValidMapLatLng(locDetails.latitude, locDetails.longitude)) {
+        if (!mounted) return;
+        _showDialogMessage(
+          'Location Required',
+          'Please enable GPS / Location permission on your device before submitting a report.',
+        );
+        return;
+      }
+
+      final geoPoint = GeoPoint(locDetails.latitude, locDetails.longitude);
       final originalPreviewBytes = selectedImageBytes;
       String scannedDataUrl = '';
       List<String> aiViolations = const [];
@@ -171,22 +230,16 @@ class _ReportScreenState extends State<ReportScreen> {
         }
       }
 
-      final userInfoFuture = fetchUserInfo(user.uid);
-      final locationFuture = getCurrentLocation();
+      final userInfoFuture = fetchUserInfo(userId);
       final reportIdFuture = generateCustomReportId(category);
       await Future.wait([
         processImage(),
         userInfoFuture,
-        locationFuture,
         reportIdFuture,
       ], eagerError: true);
 
       final userInfo = await userInfoFuture;
-      final locDetails = await locationFuture;
       final reportId = await reportIdFuture;
-      final geoPoint = locDetails != null
-          ? GeoPoint(locDetails.latitude, locDetails.longitude)
-          : const GeoPoint(0, 0);
 
       final imageURL = originalPreviewBytes != null
           ? await _reportMediaService.uploadImageBytes(
@@ -195,17 +248,22 @@ class _ReportScreenState extends State<ReportScreen> {
               kind: 'original',
             )
           : '';
-      final scannedImageURL = scannedDataUrl.isNotEmpty
-          ? await _reportMediaService.storeImageDataUrl(
-              scannedDataUrl,
-              reportId: reportId,
-              kind: 'scanned',
-            )
-          : '';
+      String scannedImageURL = '';
+      if (scannedDataUrl.isNotEmpty) {
+        try {
+          scannedImageURL = await _reportMediaService.storeImageDataUrl(
+            scannedDataUrl,
+            reportId: reportId,
+            kind: 'scanned',
+          );
+        } catch (e) {
+          debugPrint('Scanned image upload skipped: $e');
+        }
+      }
 
       await addReport(
         userInfo.username,
-        user.uid,
+        userId,
         category,
         details,
         location,
@@ -266,14 +324,15 @@ class _ReportScreenState extends State<ReportScreen> {
           padding: const EdgeInsets.all(20),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
-            child: Card(
-              child: Padding(
+            child: SmoothEntrance(
+              child: Card(
+                child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Incident Evidence',
+                      'Incident Photo (Required)',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -282,7 +341,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'GPS location is captured automatically upon submission.',
+                      'A photo and enabled GPS location are required to submit a sighting report.',
                       style: TextStyle(
                         fontSize: 13,
                         color: statusColors.mutedText,
@@ -466,6 +525,7 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../Components/hotspot_detail_sheet.dart';
 import '../Components/report_search_filter_bar.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/status_pill.dart';
 import '../Services/fetch_report_service.dart';
 import '../Theme/app_theme.dart';
@@ -167,11 +168,14 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                     final formattedTime =
                         DateFormat('dd MMM yyyy · HH:mm').format(item.timestamp);
 
-                    return Card(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 7,
-                      ),
+                    return ScrollRevealItem(
+                      key: ValueKey('archive_${item.docId}'),
+                      index: index,
+                      child: Card(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 7,
+                        ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => widget.onInspect(item),
@@ -244,6 +248,7 @@ class _AdminArchiveTabState extends State<AdminArchiveTab> {
                           ),
                         ),
                       ),
+                    ),
                     );
                   },
                 ),

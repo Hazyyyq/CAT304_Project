@@ -169,10 +169,12 @@ class ProximityAlertService {
       final String status = (data['Status'] ?? '').toString();
       if (!isPublicMapVisibleStatus(status)) continue;
 
-      final Timestamp? timestamp = data['Time'] as Timestamp?;
+      final rawTime = data['Time'];
+      final Timestamp? timestamp = rawTime is Timestamp ? rawTime : null;
       if (!isWithin24Hours(timestamp)) continue;
 
-      final GeoPoint? geoPoint = data['GeoPoint'] as GeoPoint?;
+      final rawGeo = data['GeoPoint'];
+      final GeoPoint? geoPoint = rawGeo is GeoPoint ? rawGeo : null;
       if (geoPoint == null) continue;
 
       // Ignore placeholder (0, 0) coordinates when reporter had GPS disabled

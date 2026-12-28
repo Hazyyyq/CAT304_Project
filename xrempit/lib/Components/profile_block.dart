@@ -67,66 +67,122 @@ class ProfileBlock extends StatelessWidget {
               ),
               tooltip: 'Edit $text',
               onPressed: () {
-                final controller = TextEditingController(text: detailsText);
-
-                showDialog(
+                final messenger = ScaffoldMessenger.maybeOf(context);
+                showDialog<void>(
                   context: context,
-                  builder: (dialogContext) {
-                    return AlertDialog(
-                      title: Text('Edit $text'),
-                      content: TextField(
-                        controller: controller,
-                        decoration: InputDecoration(
-                          hintText: 'Enter new $text',
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Cancel'),
-                        ),
-                        ElevatedButton(
-                          onPressed: () async {
-                            final newText = controller.text.trim();
-                            final user = FirebaseAuth.instance.currentUser;
-                            if (newText.isEmpty || user == null) return;
-
-                            final messenger = ScaffoldMessenger.of(context);
-                            final dialogNavigator = Navigator.of(dialogContext);
-
-                            final editDetails = EditProfileDetails(
-                              profileType: typeDetails,
-                              editText: newText,
-                            );
-
-                            try {
-                              await updateUserProfile(user.uid, editDetails);
-                              if (!dialogContext.mounted) return;
-                              dialogNavigator.pop();
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text('$text updated successfully!'),
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            } catch (e) {
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text('Failed to update $text: $e'),
-                                ),
-                              );
-                            }
-                          },
-                          child: const Text('Save'),
-                        ),
-                      ],
-                    );
-                  },
-                ).whenComplete(controller.dispose);
+                  builder: (_) => _EditProfileDialog(
+                    fieldLabel: text,
+                    initialValue: detailsText,
+                    profileType: typeDetails,
+                    messenger: messenger,
+                  ),
+                );
               },
             ),
         ],
       ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final String fieldLabel;
+  final String initialValue;
+  final String profileType;
+  final ScaffoldMessengerState? messenger;
+
+  const _EditProfileDialog({
+    required this.fieldLabel,
+    required this.initialValue,
+    required this.profileType,
+    required this.messenger,
+  });
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final TextEditingController _controller;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final newText = _controller.text.trim();
+    final user = FirebaseAuth.instance.currentUser;
+    if (newText.isEmpty || user == null) return;
+
+    setState(() => _saving = true);
+    try {
+      await updateUserProfile(
+        user.uid,
+        EditProfileDetails(
+          profileType: widget.profileType,
+          editText: newText,
+        ),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      widget.messenger?.showSnackBar(
+        SnackBar(
+          content: Text('${widget.fieldLabel} updated successfully!'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+      widget.messenger?.showSnackBar(
+        SnackBar(
+          content: Text('Failed to update ${widget.fieldLabel}: $e'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Edit ${widget.fieldLabel}'),
+      content: TextField(
+        controller: _controller,
+        enabled: !_saving,
+        decoration: InputDecoration(
+          hintText: 'Enter new ${widget.fieldLabel}',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save'),
+        ),
+      ],
     );
   }
 }

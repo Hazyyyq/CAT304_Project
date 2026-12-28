@@ -28,15 +28,23 @@ class _LogOrRegScreenState extends State<LogOrRegScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (showLogin){
-      return LoginScreen(
-        onTap: toggleScreens
-      );
-    }
-    else{
-      return SignupScreen(
-        onTap: toggleScreens
-      );
-    }
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final slide = Tween<Offset>(
+          begin: const Offset(0, 0.025),
+          end: Offset.zero,
+        ).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(position: slide, child: child),
+        );
+      },
+      child: showLogin
+          ? LoginScreen(key: const ValueKey('login'), onTap: toggleScreens)
+          : SignupScreen(key: const ValueKey('signup'), onTap: toggleScreens),
+    );
   }
 }

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../Components/report_image_preview.dart';
 import '../Components/report_search_filter_bar.dart';
+import '../Components/smooth_motion.dart';
 import '../Components/status_pill.dart';
 import '../Components/xrempit_logo.dart';
 import '../Pages/user_profiles_screen.dart';
@@ -379,11 +380,14 @@ class _AdminHomePageState extends State<AdminHomePage> {
                           ],
                         );
 
-                        return Card(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 7,
-                          ),
+                        return ScrollRevealItem(
+                          key: ValueKey('queue_${report.docId}'),
+                          index: index,
+                          child: Card(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 7,
+                            ),
                           child: Padding(
                             padding: const EdgeInsets.all(16),
                             child: Column(
@@ -448,6 +452,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                               ],
                             ),
                           ),
+                        ),
                         );
                       },
                     ),
